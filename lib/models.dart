@@ -8,12 +8,14 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'i18n.dart';
+
 // ---------------------------------------------------------------------------
 // 应用信息
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '1.6';
+const String kAppVersion = '1.6.1';
 const String kAppAuthor = 'DrCheng114';
 
 /// 24 个小时桶的空值，供 DailyRecord 默认使用。
@@ -103,6 +105,15 @@ const String kUninstallAppId = '{8F3C1A72-5B4E-4D21-9C7A-6E2B8D4F1A03}';
 const String kUninstallerFileName = 'unins000.exe';
 const String kUninstallLaunchFileName = 'uninstall_launch.cmd';
 const String kShowWindowEventName = 'AiTimekeeper_ShowWindow_8F3C1A72';
+
+/// 重新打开主窗口的本机回环端口：47615 起，被占用则顺延。
+const int kShowServerBasePort = 47615;
+const int kShowServerPortScan = 32;
+const String kShowCommand = 'show';
+
+/// 首个实例持有该命名互斥量，并据此发布实际监听端口。
+const String kPortMutexName = r'Local\AiTimekeeper_Port_8F3C1A72';
+const String kPortFileName = 'app.port';
 
 /// 日志目录名，与 records 平级。
 const String kLogDirName = 'logs';
@@ -875,6 +886,7 @@ class AppConfig {
     this.silentStart = false,
     this.hideTrayIcon = false,
     this.tipRotationSec = kTipRotationDefaultSec,
+    this.lang = 'zhCN',
   });
 
   /// 缺字段的老配置按默认值补齐；越界值夹到合法区间。
@@ -906,6 +918,7 @@ class AppConfig {
         kTipRotationMinSec,
         kTipRotationMaxSec,
       ),
+      lang: _normalizeLang(json['lang']),
     );
   }
 
@@ -942,6 +955,9 @@ class AppConfig {
 
   /// 使用小贴士轮播间隔（秒），3~60，默认 8。
   final int tipRotationSec;
+
+  /// 界面语言，合法值 zhCN / zhTW / en；缺字段或非法值回落 zhCN。
+  final String lang;
 
   /// 最终判定，优先级固定：排除 > 允许（自定义 + 内置）。
   bool isTracked(String appKey) {
@@ -980,6 +996,7 @@ class AppConfig {
     bool? silentStart,
     bool? hideTrayIcon,
     int? tipRotationSec,
+    String? lang,
   }) {
     return AppConfig(
       allowlist: allowlist ?? this.allowlist,
@@ -994,6 +1011,7 @@ class AppConfig {
       silentStart: silentStart ?? this.silentStart,
       hideTrayIcon: hideTrayIcon ?? this.hideTrayIcon,
       tipRotationSec: tipRotationSec ?? this.tipRotationSec,
+      lang: _normalizeLang(lang ?? this.lang),
     );
   }
 
@@ -1046,6 +1064,7 @@ class AppConfig {
     'silentStart': silentStart,
     'hideTrayIcon': hideTrayIcon,
     'tipRotationSec': tipRotationSec,
+    'lang': lang,
   };
 }
 
@@ -1239,6 +1258,12 @@ List<int> _hourArray(Object? value) {
 
 String _stringValue(Object? value, [String fallback = '']) {
   return value is String ? value : fallback;
+}
+
+/// lang 只接受三个合法值，其余一律回落 zhCN。
+String _normalizeLang(Object? value) {
+  if (value is String && (value == 'zhTW' || value == 'en')) return value;
+  return 'zhCN';
 }
 
 int _clampInt(Object? value, int fallback, int min, int max) {

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'i18n.dart';
 import 'models.dart';
 import 'services/record_store.dart';
 import 'services/recorder.dart';
@@ -41,20 +42,16 @@ Future<void> main() async {
 
   // The lock must be taken before any window or tray is created so a second
   // launch exits quietly instead of flashing a window.
+  // 回调在 window/tray 构造后才赋值：socket 唤醒路径不依赖托盘是否存在。
+  void Function()? showFromLauncher;
   logInit(6, 'SingleInstance.acquire');
-  final acquiredLock = await SingleInstance.acquire();
+  final acquiredLock = await SingleInstance.acquire(
+    onShow: () => showFromLauncher?.call(),
+  );
   logInit(7, 'acquire done held=${acquiredLock != null}');
   if (acquiredLock == null) {
-    Logger.warn('main', '已有实例在运行，退出本次启动');
-    // 隐藏托盘时再次运行 exe：用命名事件唤醒常驻实例显示窗口并恢复托盘。
-    final event = Win32Ffi.openShowEvent(kShowWindowEventName);
-    final signaled = Win32Ffi.setShowEvent(event);
-    Win32Ffi.closeEvent(event);
-    if (!hideTrayAtStart || !signaled) {
-      Win32Ffi.showInfoMessage(
-        '$kAppName 已在运行。请通过系统托盘图标打开主窗口。',
-      );
-    }
+    Logger.info('main', '已有实例在运行，发送 show 后退出');
+    await SingleInstance.notifyFirstInstance(supportDir);
     exit(0);
   }
   final singleInstance = acquiredLock;
@@ -70,27 +67,21 @@ Future<void> main() async {
   // 纯内存触发信号：托盘左键 -> HomePage 横幅，不写 config、不落盘。
   final bannerTrigger = ValueNotifier<int>(0);
   var exiting = false;
-  Timer? wakeTimer;
 
-  // 常驻实例poll命名事件；收到信号就显示主窗口并恢复托盘。
-  final showEvent = Win32Ffi.createShowEvent(kShowWindowEventName);
-  void startWakeWatcher() {
-    wakeTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (!Win32Ffi.isShowEventSignaled(showEvent)) return;
-      Win32Ffi.resetShowEvent(showEvent);
-      Logger.info('main', '收到唤醒事件，显示主窗口并恢复托盘');
-      unawaited(windowService.show());
-      trayService.setVisible(true);
+  // 第二实例发来 show：先显示并前置窗口（不依赖托盘），再尽力恢复托盘。
+  showFromLauncher = () {
+    Logger.info('main', '收到 show 命令，显示主窗口');
+    unawaited(windowService.showFromLauncher());
+    if (trayService.isReady && recorder.config.hideTrayIcon) {
       recorder.setHideTrayIcon(false);
+      trayService.setVisible(true);
       trayService.setSilent(recorder.config.silentStart);
-    });
-  }
+    }
+  };
 
   Future<void> exitApp() async {
     if (exiting) return;
     exiting = true;
-    wakeTimer?.cancel();
-    Win32Ffi.closeEvent(showEvent);
     // 先停采样，再拆托盘和窗口：退出过程中不再读原生状态。
     await recorder.close();
     // 先摘掉关闭拦截并解除 preventClose，再销毁窗口，避免关闭请求被
@@ -175,6 +166,7 @@ Future<void> main() async {
     preventClose: trayReady,
     onExitRequested: () => unawaited(exitApp()),
     showOnStart: !silentAtStart,
+    title: Strings.fromId(recorder.config.lang).windowTitle,
   );
 
   logInit(11, 'Recorder.initialize');
@@ -184,7 +176,6 @@ Future<void> main() async {
   if (recorder.config.autostartEnabled && !Autostart.isEnabled()) {
     Autostart.enable();
   }
-  startWakeWatcher();
   recorder.start();
 
   logInit(13, 'runApp');
@@ -280,27 +271,30 @@ class AiTimekeeperApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: recorder,
-      builder: (context, _) => MaterialApp(
-        title: kAppName,
-        debugShowCheckedModeBanner: false,
-        theme: _buildTheme(Brightness.light),
-        darkTheme: _buildTheme(Brightness.dark),
-        themeMode: _themeModeOf(recorder.config.themeMode),
-        home: HomePage(
-          recorder: recorder,
-          trayAvailable: trayAvailable,
-          bannerTrigger: bannerTrigger,
-          onTogglePause: onTogglePause,
-          onAllowTarget: onAllowTarget,
-          onExcludeTarget: onExcludeTarget,
-          onUnexcludeTarget: onUnexcludeTarget,
-          onExportCsv: onExportCsv,
-          onAddWindowBinding: onAddWindowBinding,
-          onRemoveWindowBinding: onRemoveWindowBinding,
-          onSetAutostart: onSetAutostart,
-          onSetSilentStart: onSetSilentStart,
-          onSetHideTrayIcon: onSetHideTrayIcon,
-          onExitApp: onExitApp,
+      builder: (context, _) => AppLangScope(
+        lang: recorder.config.lang,
+        child: MaterialApp(
+          title: Strings.fromId(recorder.config.lang).windowTitle,
+          debugShowCheckedModeBanner: false,
+          theme: _buildTheme(Brightness.light),
+          darkTheme: _buildTheme(Brightness.dark),
+          themeMode: _themeModeOf(recorder.config.themeMode),
+          home: HomePage(
+            recorder: recorder,
+            trayAvailable: trayAvailable,
+            bannerTrigger: bannerTrigger,
+            onTogglePause: onTogglePause,
+            onAllowTarget: onAllowTarget,
+            onExcludeTarget: onExcludeTarget,
+            onUnexcludeTarget: onUnexcludeTarget,
+            onExportCsv: onExportCsv,
+            onAddWindowBinding: onAddWindowBinding,
+            onRemoveWindowBinding: onRemoveWindowBinding,
+            onSetAutostart: onSetAutostart,
+            onSetSilentStart: onSetSilentStart,
+            onSetHideTrayIcon: onSetHideTrayIcon,
+            onExitApp: onExitApp,
+          ),
         ),
       ),
     );

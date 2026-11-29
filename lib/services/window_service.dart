@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:window_manager/legacy.dart';
 
 import '../models.dart';
+import 'win32_ffi.dart';
 
 /// 主窗口：固定初始尺寸、居中、点关闭时隐藏到托盘。
 class WindowService with WindowListener {
@@ -28,6 +29,7 @@ class WindowService with WindowListener {
     required bool preventClose,
     VoidCallback? onExitRequested,
     bool showOnStart = true,
+    String title = kAppName,
   }) async {
     _onExitRequested = onExitRequested;
     if (_initialized) return;
@@ -37,7 +39,7 @@ class WindowService with WindowListener {
       size: Size(kWindowWidth, kWindowHeight),
       minimumSize: Size(kWindowMinWidth, kWindowMinHeight),
       center: true,
-      title: kAppName,
+      title: title,
       backgroundColor: Color(0xFFF4F6FB),
     );
 
@@ -81,6 +83,27 @@ class WindowService with WindowListener {
       await windowManager.focus();
     } catch (_) {
       // 窗口可能正在关闭。
+    }
+  }
+
+  /// 第二实例发来 show 时走这条路径：只认窗口，不读托盘状态。
+  ///
+  /// 先还原隐藏/最小化，再用 Win32 显示、短暂置顶取消置顶、前置聚焦，
+  /// 确保能从其它程序切回来。
+  Future<void> showFromLauncher() async {
+    try {
+      if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
+      await windowManager.show();
+    } catch (_) {
+      // 窗口可能正在关闭，仍尝试原生唤起。
+    }
+    Win32Ffi.bringWindowToFront(Win32Ffi.appWindowHandle());
+    try {
+      await windowManager.focus();
+    } catch (_) {
+      // 忽略。
     }
   }
 

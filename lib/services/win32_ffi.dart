@@ -203,6 +203,44 @@ typedef _CreateEventWDart = int Function(
 typedef _OpenEventWNative = IntPtr Function(Uint32, Int32, Pointer<Utf16>);
 typedef _OpenEventWDart = int Function(int, int, Pointer<Utf16>);
 
+/// 命名互斥量：协调两个实例之间实际监听端口的发布与读取。
+typedef _CreateMutexWNative = IntPtr Function(
+  Pointer<Void>,
+  Int32,
+  Pointer<Utf16>,
+);
+typedef _CreateMutexWDart = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<Utf16>,
+);
+
+/// 重新唤起主窗口所需的最小原生窗口操作。
+typedef _FindWindowWNative = IntPtr Function(Pointer<Utf16>, Pointer<Utf16>);
+typedef _FindWindowWDart = int Function(Pointer<Utf16>, Pointer<Utf16>);
+typedef _ShowWindowNative = Int32 Function(IntPtr, Int32);
+typedef _ShowWindowDart = int Function(int, int);
+typedef _SetWindowPosNative = Int32 Function(
+  IntPtr,
+  IntPtr,
+  Int32,
+  Int32,
+  Int32,
+  Int32,
+  Uint32,
+);
+typedef _SetWindowPosDart = int Function(
+  int,
+  int,
+  int,
+  int,
+  int,
+  int,
+  int,
+);
+typedef _SetForegroundWindowNative = Int32 Function(IntPtr);
+typedef _SetForegroundWindowDart = int Function(int);
+
 /// `LASTINPUTINFO`：两个 Uint32，顺序不能颠倒，整体固定 8 字节。
 final class _LastInputInfo extends Struct {
   @Uint32()
@@ -429,6 +467,20 @@ class Win32Ffi {
   static final _OpenEventWDart _openEventW = _kernel32
       .lookupFunction<_OpenEventWNative, _OpenEventWDart>('OpenEventW');
 
+  static final _CreateMutexWDart _createMutexW = _kernel32
+      .lookupFunction<_CreateMutexWNative, _CreateMutexWDart>('CreateMutexW');
+  static final _FindWindowWDart _findWindowW = _user32
+      .lookupFunction<_FindWindowWNative, _FindWindowWDart>('FindWindowW');
+  static final _ShowWindowDart _showWindow = _user32
+      .lookupFunction<_ShowWindowNative, _ShowWindowDart>('ShowWindow');
+  static final _SetWindowPosDart _setWindowPos = _user32
+      .lookupFunction<_SetWindowPosNative, _SetWindowPosDart>('SetWindowPos');
+  static final _SetForegroundWindowDart _setForegroundWindow = _user32
+      .lookupFunction<
+        _SetForegroundWindowNative,
+        _SetForegroundWindowDart
+      >('SetForegroundWindow');
+
 
 
   /// 响应性探测：SendMessageTimeoutW(WM_NULL, SMTO_ABORTIFHUNG, 1000)。
@@ -490,6 +542,18 @@ class Win32Ffi {
   /// 命名事件：手动重置，初始无信号；SetEvent 唤醒常驻实例。
   static const int _eventSynchronize = 0x00100000;
   static const int _waitObject0 = 0;
+
+  /// CreateMutexW 已存在时 GetLastError 的返回值。
+  static const int _errorAlreadyExists = 183;
+
+  /// 本程序窗口类名，来自 windows/runner/win32_window.cpp。
+  static const String _appWindowClass = 'FLUTTER_RUNNER_WIN32_WINDOW';
+  static const int _swShow = 5;
+  static const int _swRestore = 9;
+  static const int _hwndTopmost = -1;
+  static const int _hwndNotopmost = -2;
+  static const int _swpNoMove = 0x0001;
+  static const int _swpNoSize = 0x0002;
 
   /// 卸载器启动参数：SW_HIDE。
   static const int _swHide = 0;
@@ -1136,6 +1200,76 @@ class Win32Ffi {
       _closeHandleW(handle);
     } catch (_) {
       // 关闭失败没有补救动作。
+    }
+  }
+
+  /// 首个实例创建并独占命名互斥量；返回值 (句柄, GetLastError)。
+  ///
+  /// 句柄故意不主动关闭：进程退出时系统回收，整个生命周期内互斥量都归
+  /// 首个实例所有，第二实例据此确认端口发布者仍在运行。
+  static (int handle, int error) createPortMutex(String name) {
+    final namePtr = name.toNativeUtf16(allocator: calloc);
+    try {
+      // 先绑定读取函数，避免 lookup 本身改动 CreateMutexW 写下的 LastError。
+      final getLastError = _getLastError;
+      final handle = _createMutexW(nullptr, 1, namePtr);
+      return (handle, getLastError());
+    } catch (_) {
+      return (0, 0);
+    } finally {
+      calloc.free(namePtr);
+    }
+  }
+
+  /// 第二实例打开同一个互斥量，仅用来确认已有实例。
+  static (int handle, int error) openPortMutex(String name) {
+    final namePtr = name.toNativeUtf16(allocator: calloc);
+    try {
+      final getLastError = _getLastError;
+      final handle = _createMutexW(nullptr, 0, namePtr);
+      return (handle, getLastError());
+    } catch (_) {
+      return (0, 0);
+    } finally {
+      calloc.free(namePtr);
+    }
+  }
+
+  static bool portMutexAlreadyExists(int error) =>
+      error == _errorAlreadyExists;
+
+  /// 找到本进程的主窗口；找不到或不属于本进程返回 0。
+  static int appWindowHandle() {
+    final className = _appWindowClass.toNativeUtf16(allocator: calloc);
+    try {
+      final hwnd = _findWindowW(className, nullptr);
+      if (hwnd == 0) return 0;
+      if (windowProcessId(hwnd) != pid) return 0;
+      return hwnd;
+    } catch (_) {
+      return 0;
+    } finally {
+      calloc.free(className);
+    }
+  }
+
+  /// 隐藏/最小化则显示，短暂置顶后取消置顶，再前置聚焦。
+  ///
+  /// 不读托盘状态：托盘图标是否存在都不影响这条路径。
+  static void bringWindowToFront(int hwnd) {
+    if (hwnd == 0) return;
+    try {
+      if (_isWindowVisible(hwnd) == 0) {
+        _showWindow(hwnd, _swShow);
+      } else {
+        _showWindow(hwnd, _swRestore);
+      }
+      const flags = _swpNoMove | _swpNoSize;
+      _setWindowPos(hwnd, _hwndTopmost, 0, 0, 0, 0, flags);
+      _setWindowPos(hwnd, _hwndNotopmost, 0, 0, 0, 0, flags);
+      _setForegroundWindow(hwnd);
+    } catch (_) {
+      // 原生调用失败只影响聚焦效果，不影响窗口已经显示。
     }
   }
 

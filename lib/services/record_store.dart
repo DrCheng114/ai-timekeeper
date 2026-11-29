@@ -245,8 +245,11 @@ class RecordStore {
         'silentStart',
         'hideTrayIcon',
         'tipRotationSec',
+        'lang',
       ];
-      if (newKeys.any((key) => !decoded.containsKey(key))) {
+      // lang 非法时 AppConfig 会回落 zhCN，这里同样回写一次。
+      final langNeedsWrite = decoded['lang'] != config.lang;
+      if (langNeedsWrite || newKeys.any((key) => !decoded.containsKey(key))) {
         await saveConfig(config);
         stdout.writeln('[CONFIG] 补齐缺失字段并回写');
       }

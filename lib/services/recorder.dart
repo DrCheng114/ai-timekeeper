@@ -399,6 +399,12 @@ class Recorder extends ChangeNotifier {
     _applyConfig(_detector.config.copyWith(tipRotationSec: value));
   }
 
+  /// 切换界面语言，立即通知界面并落盘。
+  void setLang(String value) {
+    if (value == _detector.config.lang) return;
+    _applyConfig(_detector.config.copyWith(lang: value));
+  }
+
   /// 切换主题，立即落盘。
   void setThemeMode(AppThemeMode mode) {
     if (mode == _detector.config.themeMode) return;

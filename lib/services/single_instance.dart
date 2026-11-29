@@ -21,8 +21,14 @@ class SingleInstance {
   final RandomAccessFile? _lockFile;
   bool _released = false;
 
+  /// 回环监听：收到一行 show 就唤醒首个实例的窗口。
+  ServerSocket? _showServer;
+  StreamSubscription<Socket>? _connections;
+
   /// Returns the held lock, or null when another instance owns it.
-  static Future<SingleInstance?> acquire() async {
+  ///
+  /// [onShow] 只在首个实例收到第二实例的 show 命令后回调。
+  static Future<SingleInstance?> acquire({void Function()? onShow}) async {
     if (_held != null) return _held;
 
     try {
@@ -62,6 +68,7 @@ class SingleInstance {
 
       _reportExisting(existing);
       await _writeOwnership(handle, lockFile);
+      await instance._startShowServer(onShow);
       return instance;
     } catch (_) {
       // If the lock file cannot be opened at all, fail closed rather than
@@ -141,11 +148,154 @@ class SingleInstance {
     }
   }
 
+  /// 绑定回环端口并向第二实例发布实际端口。
+  ///
+  /// 命名互斥量由首个实例全程持有：它既是“已有实例”的信号，也界定端口
+  /// 文件的发布窗口。端口 47615 起，被占用就顺延。
+  Future<void> _startShowServer(void Function()? onShow) async {
+    final mutex = Win32Ffi.createPortMutex(kPortMutexName);
+    if (mutex.$1 == 0) {
+      Logger.error('lock', '创建端口命名互斥量失败，仍继续发布端口');
+    } else if (Win32Ffi.portMutexAlreadyExists(mutex.$2)) {
+      Logger.warn('lock', '端口互斥量已存在，说明已有实例在发布端口');
+    }
+
+    ServerSocket? server;
+    var boundPort = kShowServerBasePort;
+    for (var offset = 0; offset < kShowServerPortScan; offset++) {
+      final port = kShowServerBasePort + offset;
+      try {
+        server = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+        boundPort = port;
+        break;
+      } on SocketException {
+        Logger.debug('lock', '回环端口 $port 被占用，顺延');
+      } catch (error, stackTrace) {
+        Logger.error('lock', '绑定回环端口 $port 失败', error, stackTrace);
+        break;
+      }
+    }
+    if (server == null) {
+      Logger.error('lock', '没有可用回环端口，无法接收重新打开请求');
+      return;
+    }
+    _showServer = server;
+    _connections = server.listen(
+      (socket) {
+        final buffer = StringBuffer();
+        socket.listen(
+          (data) {
+            buffer.write(String.fromCharCodes(data));
+            final parts = buffer.toString().split('\n');
+            for (var i = 0; i < parts.length - 1; i++) {
+              if (parts[i].trim() != kShowCommand) continue;
+              Logger.info('lock', '收到 show 命令，唤醒主窗口');
+              onShow?.call();
+            }
+            buffer
+              ..clear()
+              ..write(parts.last);
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            Logger.warn('lock', '唤醒连接出错 $error');
+            socket.destroy();
+          },
+          onDone: () {
+            try {
+              socket.destroy();
+            } catch (_) {
+              // 连接已经断开。
+            }
+          },
+        );
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        Logger.error('lock', '唤醒端口监听出错', error, stackTrace);
+      },
+    );
+
+    try {
+      final directory = await _supportDirectory();
+      if (!await directory.exists()) {
+        await directory.create(recursive: true);
+      }
+      final portFile = File(
+        '${directory.path}${Platform.pathSeparator}$kPortFileName',
+      );
+      await portFile.writeAsString('$boundPort\n', flush: true);
+      Logger.info('lock', '唤醒端口已发布 port=$boundPort');
+    } catch (error, stackTrace) {
+      Logger.error('lock', '发布唤醒端口失败', error, stackTrace);
+    }
+  }
+
+  /// 第二实例调用：打开同名互斥量确认已有实例，再向它发布的实际端口发 show。
+  ///
+  /// 端口文件读不到时顺延扫描 47615 起的一段端口，保证同机第二次启动一定
+  /// 能连上首个实例。任何失败都只返回 false，不弹窗、不抛异常。
+  static Future<bool> notifyFirstInstance(Directory supportDir) async {
+    final mutex = Win32Ffi.openPortMutex(kPortMutexName);
+    final published = Win32Ffi.portMutexAlreadyExists(mutex.$2);
+    final ports = <int>{};
+
+    if (published) {
+      try {
+        final portFile = File(
+          '${supportDir.path}${Platform.pathSeparator}$kPortFileName',
+        );
+        if (await portFile.exists()) {
+          final value = int.tryParse((await portFile.readAsString()).trim());
+          if (value != null &&
+              value >= kShowServerBasePort &&
+              value < kShowServerBasePort + kShowServerPortScan) {
+            ports.add(value);
+          }
+        }
+      } catch (error, stackTrace) {
+        Logger.error('lock', '读取唤醒端口失败', error, stackTrace);
+      }
+    }
+    for (var offset = 0; offset < kShowServerPortScan; offset++) {
+      ports.add(kShowServerBasePort + offset);
+    }
+
+    for (final port in ports) {
+      Socket? socket;
+      try {
+        socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          port,
+          timeout: const Duration(milliseconds: 500),
+        );
+        socket.write('$kShowCommand\n');
+        await socket.close();
+        Logger.info('lock', '已向首个实例发送 show port=$port');
+        return true;
+      } catch (_) {
+        try {
+          socket?.destroy();
+        } catch (_) {
+          // 连接没建起来，继续试下一个端口。
+        }
+      }
+    }
+    Logger.warn('lock', '未能连上首个实例的唤醒端口');
+    return false;
+  }
+
   /// Releases the lock explicitly. The OS does this on exit anyway.
   Future<void> release() async {
     if (_released) return;
     _released = true;
     if (identical(_held, this)) _held = null;
+    await _connections?.cancel();
+    _connections = null;
+    try {
+      await _showServer?.close();
+    } catch (_) {
+      // 退出过程中监听关闭失败不影响退出。
+    }
+    _showServer = null;
     final handle = _lockFile;
     if (handle != null) await _releaseHandle(handle);
   }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n.dart';
 import '../models.dart';
 import '../usage_tips.dart';
 import '../services/record_store.dart';
@@ -178,6 +179,7 @@ class _HomePageState extends State<HomePage> {
   bool _loading = false;
   double? _typingDraft;
   double? _awayDraft;
+  int? _tipRotationDraft;
   late bool _guideOpen;
   late String _uninstallerPath;
   late bool _uninstallerAvailable;
@@ -187,9 +189,9 @@ class _HomePageState extends State<HomePage> {
   int _bannerEpoch = 0;
   Timer? _bannerTimer;
 
-  // 小贴士轮播：单条随机，候选池随今日数据变化，计时器按配置重建。
+  // 小贴士轮播：单条随机，候选池随今日数据变化。
+  // Timer 是单次自调度：每轮触发后按当时 config.tipRotationSec 重排下一轮。
   Timer? _tipsTimer;
-  int _tipRotationSec = kTipRotationDefaultSec;
   List<String> _tipCandidates = const <String>[];
   String _currentTip = '';
 
@@ -200,8 +202,6 @@ class _HomePageState extends State<HomePage> {
     _uninstallerPath = _resolveUninstallerPath();
     _uninstallerAvailable = File(_uninstallerPath).existsSync();
     widget.bannerTrigger.addListener(_onBannerTriggered);
-    widget.recorder.addListener(_onRecorderChanged);
-    _tipRotationSec = widget.recorder.config.tipRotationSec;
     _resetTipsTimer();
     _reload();
   }
@@ -209,29 +209,31 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.bannerTrigger.removeListener(_onBannerTriggered);
-    widget.recorder.removeListener(_onRecorderChanged);
     _bannerTimer?.cancel();
     _tipsTimer?.cancel();
     super.dispose();
   }
 
-  /// 配置变更时先取消旧计时器再按当前间隔重建，避免叠加。
-  void _onRecorderChanged() {
-    final seconds = widget.recorder.config.tipRotationSec;
-    if (seconds == _tipRotationSec) return;
-    _tipRotationSec = seconds;
-    _resetTipsTimer();
+  /// 当前生效的轮播间隔：读运行期 config，并夹到 3~60。
+  Duration _tipInterval() {
+    final seconds = widget.recorder.config.tipRotationSec.clamp(
+      kTipRotationMinSec,
+      kTipRotationMaxSec,
+    );
+    return Duration(seconds: seconds);
   }
 
+  /// 拖动结束时调用：取消旧 Timer，按新秒数重建一次。
   void _resetTipsTimer() {
     _tipsTimer?.cancel();
-    _tipsTimer = Timer.periodic(
-      Duration(seconds: widget.recorder.config.tipRotationSec),
-      (_) {
-        if (!mounted) return;
-        setState(() => _currentTip = _pickTip());
-      },
-    );
+    _tipsTimer = Timer(_tipInterval(), _onTipsTick);
+  }
+
+  /// 每轮 tick 都按当时 config 重排下一轮，运行期改动无需重建。
+  void _onTipsTick(Timer timer) {
+    if (!mounted) return;
+    setState(() => _currentTip = _pickTip());
+    _tipsTimer = Timer(_tipInterval(), _onTipsTick);
   }
 
   /// 从候选池随机取一条，排除当前正在显示的；池里只有一条时允许重复。
@@ -294,7 +296,7 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             children: <Widget>[
               Text(
-                '全部使用小贴士',
+                Strings.of(context).allTipsTitle,
                 style: TextStyle(fontSize: 15, color: p.ink),
               ),
               const SizedBox(height: 8),
@@ -368,21 +370,20 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _requestUninstall() async {
+    final s = Strings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('卸载问记'),
-        content: const Text(
-          '确认后先保存当前数据，再启动卸载程序。卸载由安装程序完成，本程序不会自行删除任何文件。',
-        ),
+        title: Text(s.uninstallDialogTitle),
+        content: Text(s.uninstallDialogContent),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(s.uninstallCancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确认卸载'),
+            child: Text(s.uninstallConfirm),
           ),
         ],
       ),
@@ -412,7 +413,7 @@ class _HomePageState extends State<HomePage> {
     } catch (error, stackTrace) {
       Logger.error('uninstall', '启动卸载脚本失败', error, stackTrace);
       if (!mounted) return;
-      _showSnack(context, '无法启动卸载程序，请手动运行 $base 下的卸载器。');
+      _showSnack(context, s.uninstallLaunchFailed.replaceAll(r'$base', base));
       return;
     }
     Win32Ffi.exitNow();
@@ -442,7 +443,7 @@ class _HomePageState extends State<HomePage> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            path == null ? '导出失败：没有可用的数据目录' : '已导出：$path',
+            path == null ? Strings.of(context).csvFailed : Strings.of(context).exportSuccess(path),
           ),
           duration: const Duration(seconds: 4),
         ),
@@ -452,6 +453,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     return Stack(
       children: <Widget>[
         Scaffold(
@@ -487,9 +489,9 @@ class _HomePageState extends State<HomePage> {
                 _SummaryBanner(
                   key: ValueKey<int>(_bannerEpoch),
                   lines: <String>[
-                    '今日输入  ${formatMinuteSecond(snapshot.today.inputMillis)}',
-                    '今日等待  ${formatMinuteSecond(snapshot.today.waitMillis)}',
-                    '今日合计  ${formatMinuteSecond(snapshot.today.totalMillis)}',
+                    '${s.bannerInput}${formatMinuteSecond(snapshot.today.inputMillis)}',
+                    '${s.bannerWait}${formatMinuteSecond(snapshot.today.waitMillis)}',
+                    '${s.bannerTotal}${formatMinuteSecond(snapshot.today.totalMillis)}',
                   ],
                   onDismiss: _dismissBanner,
                 ),
@@ -573,10 +575,31 @@ class _HomePageState extends State<HomePage> {
                         onSilentStart: widget.onSetSilentStart,
                         hideTrayIcon: config.hideTrayIcon,
                         onHideTrayIcon: widget.onSetHideTrayIcon,
-                        tipRotationSec: config.tipRotationSec,
-                        onTipRotationChanged: (value) =>
-                            widget.recorder.setTipRotationSec(value.round()),
+                        tipRotationSec: _tipRotationDraft ?? config.tipRotationSec,
+                        // 拖动中只更新显示与 config，不重建 Timer。
+                        onTipRotationChanged: (value) {
+                          final seconds = value.round();
+                          _tipRotationDraft = seconds;
+                          setState(() {});
+                          widget.recorder.setTipRotationSec(seconds);
+                        },
+                        // 拖动结束时才取消旧 Timer 并按新秒数重建。
+                        onTipRotationEnd: () {
+                          final seconds = _tipRotationDraft;
+                          if (seconds != null) {
+                            widget.recorder.setTipRotationSec(seconds);
+                          }
+                          _tipRotationDraft = null;
+                          _resetTipsTimer();
+                          setState(() {});
+                        },
+                        lang: config.lang,
+                        onLangChanged: (value) {
+                          widget.recorder.setLang(value);
+                          setState(() {});
+                        },
                         onShowGuide: _openGuide,
+                        onExitApp: widget.onExitApp,
                         onUninstall: _requestUninstall,
                         uninstallerAvailable: _uninstallerAvailable,
                       ),
@@ -595,6 +618,13 @@ class _HomePageState extends State<HomePage> {
             onAutostart: widget.onSetAutostart,
             onSkip: _finishGuide,
             onFinish: _finishGuide,
+            lang: config.lang,
+            onLangChanged: (value) {
+              widget.recorder.setLang(value);
+              setState(() {});
+            },
+            showLangPicker:
+                config.lang == 'zhCN' && !config.hasCompletedOnboarding,
           ),
       ],
     );
@@ -611,6 +641,7 @@ class _UsageTipsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     return Container(
       height: 96,
       width: double.infinity,
@@ -626,7 +657,7 @@ class _UsageTipsCard extends StatelessWidget {
           Row(
             children: <Widget>[
               Text(
-                '使用小贴士',
+                s.usageTipsTitle,
                 style: TextStyle(fontSize: 12, color: p.muted),
               ),
               const Spacer(),
@@ -637,7 +668,7 @@ class _UsageTipsCard extends StatelessWidget {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: Text('全部', style: TextStyle(fontSize: 12, color: p.accent)),
+                child: Text(s.usageTipsAll, style: TextStyle(fontSize: 12, color: p.accent)),
               ),
             ],
           ),
@@ -749,12 +780,18 @@ class _GuidePage extends StatefulWidget {
     required this.onAutostart,
     required this.onSkip,
     required this.onFinish,
+    required this.lang,
+    required this.onLangChanged,
+    required this.showLangPicker,
   });
 
   final bool autostartEnabled;
   final ValueChanged<bool> onAutostart;
   final VoidCallback onSkip;
   final VoidCallback onFinish;
+  final String lang;
+  final ValueChanged<String> onLangChanged;
+  final bool showLangPicker;
 
   @override
   State<_GuidePage> createState() => _GuidePageState();
@@ -763,22 +800,6 @@ class _GuidePage extends StatefulWidget {
 class _GuidePageState extends State<_GuidePage> {
   int _page = 0;
   Offset _offset = Offset.zero;
-
-  static const List<String> _titles = <String>[
-    '欢迎使用问记',
-    '时长怎么算',
-    '五种状态',
-    '你能用到什么',
-    '准备开始',
-  ];
-
-  static const List<String> _bodies = <String>[
-    '问记只统计你在 AI 应用中的输入与等待时长。它不读取、不保存你输入的任何内容，所有记录都留在你的电脑上。',
-    '键盘按下后 2 秒内算「输入中」；超过 2 分钟没有任何按键算「已离开」，计时自动暂停。两个判定阈值都可以在设置里调整。',
-    '输入中：正在 AI 应用中打字。\n等待中：已输入，正在等 AI 回复。\n已离开：太久没有按键。\n已暂停：你手动暂停了记录。\n不计时：当前窗口不在统计范围。',
-    '托盘左键看今日速览；导出最近 90 天的 CSV；查看时段分布图；切换今日、本周、本月；把任意窗口绑定到统计；按需开启开机自启。',
-    '默认不开启开机自启。你可以随时在设置里改。你的输入内容永远不会被记录或上传。',
-  ];
 
   void _next() {
     if (_page < 4) {
@@ -795,6 +816,7 @@ class _GuidePageState extends State<_GuidePage> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     return Positioned.fill(
       child: Container(
         color: const Color(0x99000000),
@@ -818,11 +840,27 @@ class _GuidePageState extends State<_GuidePage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
+                      // 首次启动且仍是默认简体时，第一页顶部给语言选择入口。
+                      if (widget.showLangPicker && _page == 0) ...<Widget>[
+                        Wrap(
+                          spacing: 6,
+                          children: <Widget>[
+                            for (final option in Strings.languageOptions)
+                              ChoiceChip(
+                                label: Text(option.$2),
+                                selected: widget.lang == option.$1.id,
+                                onSelected: (_) =>
+                                    widget.onLangChanged(option.$1.id),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       Row(
                         children: <Widget>[
                           Expanded(
                             child: Text(
-                              '${_titles[_page]} · ${_page + 1}/5',
+                              '${s.guideTitle(_page)} · ${s.pageCounter(_page)}',
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
@@ -832,7 +870,7 @@ class _GuidePageState extends State<_GuidePage> {
                           ),
                           TextButton(
                             onPressed: widget.onSkip,
-                            child: const Text('跳过'),
+                            child: Text(s.guideSkip),
                           ),
                         ],
                       ),
@@ -840,7 +878,7 @@ class _GuidePageState extends State<_GuidePage> {
                       Flexible(
                         child: SingleChildScrollView(
                           child: Text(
-                            _bodies[_page],
+                            s.guideBody(_page),
                             style: TextStyle(
                               fontSize: 13,
                               height: 1.6,
@@ -854,13 +892,12 @@ class _GuidePageState extends State<_GuidePage> {
                         SwitchListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          title: const Text('开机自启', style: TextStyle(fontSize: 13)),
+                          title: Text(s.settingAutostart, style: const TextStyle(fontSize: 13)),
                           value: widget.autostartEnabled,
                           onChanged: widget.onAutostart,
                         ),
                         Text(
-                          '本软件由 DrCheng114 独立开发，作者为在读本科生，非计算机专业，全部代码借助 AI 辅助完成。\n'
-                          '项目完全开源，采用 MIT 许可证。你可以自由修改源码，并以自己的名义发布自制版本，无需征得作者同意。',
+                          s.guideDeveloperNote,
                           textAlign: TextAlign.left,
                           style: TextStyle(
                             fontSize: 12,
@@ -869,7 +906,7 @@ class _GuidePageState extends State<_GuidePage> {
                           ),
                         ),
                         Text(
-                          '隐私说明：只按软件名识别窗口，不读取输入内容；标题仅在主动绑定时读取，且不会写入日志或记录文件。',
+                          s.guidePrivacyNote,
                           style: TextStyle(fontSize: 11, height: 1.4, color: p.muted),
                         ),
                       ],
@@ -879,14 +916,14 @@ class _GuidePageState extends State<_GuidePage> {
                           if (_page > 0)
                             TextButton(
                               onPressed: _previous,
-                              child: const Text('上一步'),
+                              child: Text(s.guidePrevious),
                             )
                           else
                             const SizedBox(width: 60),
                           const Spacer(),
                           FilledButton(
                             onPressed: _next,
-                            child: Text(_page == 4 ? '开始使用' : '下一步'),
+                            child: Text(_page == 4 ? s.guideStart : s.guideNext),
                           ),
                         ],
                       ),
@@ -916,6 +953,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
       child: Row(
@@ -936,7 +974,7 @@ class _Header extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              kAppName,
+              s.windowTitle,
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w700,
@@ -946,7 +984,7 @@ class _Header extends StatelessWidget {
             ),
           ),
           Tooltip(
-            message: '导出 CSV（最近 90 天）',
+            message: s.csvTooltip,
             child: IconButton(
               onPressed: onExportCsv,
               icon: const Icon(Icons.file_download_outlined, size: 18),
@@ -965,14 +1003,14 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Tooltip(
-            message: isPaused ? '继续记录' : '暂停记录',
+            message: isPaused ? s.resumeTooltip : s.pauseTooltip,
             child: TextButton.icon(
               onPressed: onTogglePause,
               icon: Icon(
                 isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
                 size: 17,
               ),
-              label: Text(isPaused ? '继续' : '暂停'),
+              label: Text(isPaused ? s.resumeButton : s.pauseButton),
               style: TextButton.styleFrom(
                 foregroundColor: isPaused ? const Color(0xFF0E9F6E) : p.muted,
                 backgroundColor: isPaused
@@ -1017,6 +1055,7 @@ class _AvatarStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     final key = _key;
     final path = recorder.avatarPathFor(key);
     return Container(
@@ -1036,8 +1075,8 @@ class _AvatarStage extends StatelessWidget {
                 key: ValueKey<String>('empty-$key'),
                 child: Text(
                   status == TrackingStatus.outOfScope && selfForeground
-                      ? _selfViewLabel
-                      : status.label,
+                      ? s.selfViewLabel
+                      : s.statusLabel(status.name),
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
@@ -1071,6 +1110,7 @@ class _RangeSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     return Row(
       children: <Widget>[
         for (final range in StatsRange.values)
@@ -1088,7 +1128,7 @@ class _RangeSwitcher extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  range.label,
+                  s.rangeLabel(range.name),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1166,14 +1206,15 @@ class _SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     final total = record.inputMillis + record.waitMillis;
     final inputRatio = total == 0 ? 0.0 : record.inputMillis / total;
     final waitRatio = total == 0 ? 0.0 : record.waitMillis / total;
 
     return _SectionCard(
-      title: '${range.label}概览',
+      title: s.overviewTitle(range.name),
       trailing: Text(
-        _formatRecordDate(record.date),
+        _formatRecordDate(record.date, s),
         style: TextStyle(fontSize: 11, color: p.muted),
       ),
       child: Row(
@@ -1181,7 +1222,7 @@ class _SectionCard extends StatelessWidget {
         children: <Widget>[
           Expanded(
             child: _MetricTile(
-              label: '输入时长',
+              label: s.inputDuration,
               icon: Icons.keyboard_alt_outlined,
               color: p.input,
               millis: record.inputMillis,
@@ -1191,7 +1232,7 @@ class _SectionCard extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: _MetricTile(
-              label: '等待时长',
+              label: s.waitDuration,
               icon: Icons.hourglass_bottom,
               color: p.wait,
               millis: record.waitMillis,
@@ -1266,7 +1307,7 @@ class _MetricTile extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '占比 ${formatPercent(ratio)}',
+            '${Strings.of(context).shareOfTotal}${formatPercent(ratio)}',
             style: TextStyle(fontSize: 11, color: p.muted),
           ),
           const SizedBox(height: 6),
@@ -1314,6 +1355,7 @@ class _DistributionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     final inputs = <int>[];
     final waits = <int>[];
     final labels = <String>[];
@@ -1344,9 +1386,9 @@ class _DistributionCard extends StatelessWidget {
     }
 
     return _SectionCard(
-      title: '时段分布',
+      title: s.distributionTitle,
       trailing: Text(
-        range == StatsRange.today ? '按小时 · 分钟' : '按天 · 分钟',
+        range == StatsRange.today ? s.distributionHourly : s.distributionDaily,
         style: TextStyle(fontSize: 11, color: p.muted),
       ),
       child: Column(
@@ -1390,8 +1432,8 @@ class _DistributionCard extends StatelessWidget {
           Wrap(
             spacing: 12,
             children: <Widget>[
-              _LegendDot(color: p.input, label: '输入'),
-              _LegendDot(color: p.wait, label: '等待'),
+              _LegendDot(color: p.input, label: s.legendInput),
+              _LegendDot(color: p.wait, label: s.legendWait),
             ],
           ),
         ],
@@ -1465,11 +1507,12 @@ class _LegendDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     final sorted = record.sortedApps;
     final total = sorted.fold<int>(0, (sum, app) => sum + app.totalMillis);
 
     return _SectionCard(
-      title: '分项列表',
+      title: s.appListTitle,
       trailing: Text(
         '${sorted.length} 个',
         style: TextStyle(fontSize: 11, color: p.muted),
@@ -1479,7 +1522,7 @@ class _LegendDot extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Center(
                 child: Text(
-                  '还没有累加任何时长，切到 AI 应用并开始输入即可。',
+                  s.appListEmpty,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: p.muted, height: 1.4),
                 ),
@@ -1544,7 +1587,10 @@ class _AppUsageRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '输入 ${formatDuration(usage.inputMillis)} · 等待 ${formatDuration(usage.waitMillis)}',
+                    Strings.of(context).appUsageLine(
+                      formatDuration(usage.inputMillis),
+                      formatDuration(usage.waitMillis),
+                    ),
                     style: TextStyle(fontSize: 11, color: p.muted),
                   ),
                 ],
@@ -1638,33 +1684,34 @@ class _CurrentStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final style = _statusStyle(status, p);
+    final s = Strings.of(context);
+    final style = _statusStyle(status, p, s);
     final showSelf =
         selfForeground &&
         status != TrackingStatus.away &&
         status != TrackingStatus.paused;
     final showApp =
         status == TrackingStatus.typing || status == TrackingStatus.waiting;
-    final label = showSelf ? _selfViewLabel : style.label;
+    final label = showSelf ? s.selfViewLabel : style.label;
     final labelColor = showSelf ? p.muted : style.color;
     final appName = currentAppName;
 
     final String detail;
     if (showSelf) {
-      detail = '本程序在前台';
+      detail = s.selfForegroundDetail;
     } else if (!showApp) {
       detail = '';
     } else if (appName == null || appName.isEmpty) {
-      detail = '未检测到 AI 应用';
+      detail = s.noAiDetected;
     } else {
-      detail = '当前：$appName';
+      detail = '${s.currentAppPrefix}$appName';
     }
 
-    final hint = showSelf ? '本程序在前台，不会计入统计。' : style.hint;
+    final hint = showSelf ? s.selfForegroundHint : style.hint;
     final noteText = note;
 
     return _SectionCard(
-      title: '当前状态',
+      title: s.currentStatusTitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -1732,7 +1779,7 @@ class _StatusStyle {
   final Color color;
 }
 
-_StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
+_StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final color = switch (status) {
     TrackingStatus.typing => const Color(0xFF0E9F6E),
     TrackingStatus.waiting => p.accent,
@@ -1740,14 +1787,11 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
     TrackingStatus.paused => const Color(0xFFD97706),
     TrackingStatus.outOfScope => p.muted,
   };
-  final hint = switch (status) {
-    TrackingStatus.typing => '正在 AI 应用中输入，自动记录输入时长。',
-    TrackingStatus.waiting => '等待 AI 回复，或切换到 AI 应用开始输入。',
-    TrackingStatus.away => '超过离开阈值没有按键，暂时停止计时。',
-    TrackingStatus.paused => '记录已暂停，点击右上角“继续”恢复计时。',
-    TrackingStatus.outOfScope => '当前窗口不在统计范围，切到 AI 应用才会开始计时。',
-  };
-  return _StatusStyle(label: status.label, hint: hint, color: color);
+  return _StatusStyle(
+    label: s.statusLabel(status.name),
+    hint: s.statusHint(status.name),
+    color: color,
+  );
 }class _SettingsCard extends StatelessWidget {
   const _SettingsCard({
     required this.target,
@@ -1774,7 +1818,11 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
     required this.onHideTrayIcon,
     required this.tipRotationSec,
     required this.onTipRotationChanged,
+    required this.onTipRotationEnd,
+    required this.lang,
+    required this.onLangChanged,
     required this.onShowGuide,
+    required this.onExitApp,
     required this.onUninstall,
     required this.uninstallerAvailable,
   });
@@ -1803,7 +1851,11 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
   final ValueChanged<bool> onHideTrayIcon;
   final int tipRotationSec;
   final ValueChanged<double> onTipRotationChanged;
+  final VoidCallback onTipRotationEnd;
+  final String lang;
+  final ValueChanged<String> onLangChanged;
   final VoidCallback onShowGuide;
+  final VoidCallback onExitApp;
   final VoidCallback onUninstall;
   final bool uninstallerAvailable;
 
@@ -1952,18 +2004,24 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
     final current = target;
     final String targetText;
+    final targetPrefix = s.lang == AppLang.en ? 'Target: ' : '操作对象：';
     if (current == null) {
-      targetText = '操作对象：暂无（先把窗口切到别的程序再切回来）';
+      targetText = s.lang == AppLang.en
+          ? '$targetPrefixnone (switch to another app and back)'
+          : '$targetPrefix暂无（先把窗口切到别的程序再切回来）';
     } else if (current.windowTitle == null) {
-      targetText = '操作对象：${current.processName} · PID ${current.pid}';
+      targetText = '$targetPrefix${current.processName} · PID ${current.pid}';
     } else {
-      targetText = '操作对象：${current.windowTitle}（${current.processName}）';
+      targetText = s.lang == AppLang.en
+          ? '$targetPrefix${current.windowTitle} (${current.processName})'
+          : '$targetPrefix${current.windowTitle}（${current.processName}）';
     }
 
     return _SectionCard(
-      title: '隐私与设置',
+      title: s.settingPrivacySection,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -2100,6 +2158,10 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
           ),
           _InfoLine(
             icon: Icons.info_outline,
+            text: '隐藏后可通过桌面快捷方式或开始菜单重新打开主窗口。',
+          ),
+          _InfoLine(
+            icon: Icons.info_outline,
             text: '静默启动需先开启开机自启；关闭自启会自动关闭静默与隐藏托盘。',
           ),
           const SizedBox(height: 7),
@@ -2219,6 +2281,12 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p) {
             const _TrayErrorBanner(),
           ],
           const SizedBox(height: 18),
+          _ActionButton(
+            label: '退出问记',
+            icon: Icons.logout,
+            onPressed: onExitApp,
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: uninstallerAvailable ? onUninstall : null,
             icon: const Icon(Icons.delete_forever_outlined, size: 15),
@@ -2466,12 +2534,9 @@ String formatPercent(double ratio) {
   return '${(safe * 100).round()}%';
 }
 
-String _formatDateLabel(DateTime date) {
-  const weekdays = <String>['一', '二', '三', '四', '五', '六', '日'];
-  return '${date.month}月${date.day}日 · 周${weekdays[date.weekday - 1]}';
-}
+String _formatDateLabel(DateTime date, Strings s) => s.formatDate(date);
 
-String _formatRecordDate(String date) {
+String _formatRecordDate(String date, Strings s) {
   final parsed = DateTime.tryParse(date);
-  return parsed == null ? date : _formatDateLabel(parsed);
+  return parsed == null ? date : _formatDateLabel(parsed, s);
 }
