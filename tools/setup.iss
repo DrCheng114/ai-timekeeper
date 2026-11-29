@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 SourceDir=..
 AppId={{8F3C1A72-5B4E-4D21-9C7A-6E2B8D4F1A03}
 AppName=问记
@@ -10,7 +10,7 @@ DefaultDirName={autopf}\AITimekeeper
 DefaultGroupName=问记
 DisableProgramGroupPage=yes
 OutputDir=dist
-OutputBaseFilename=问记_v1.6_安装包
+OutputBaseFilename=wenji_v1.6_setup
 SetupIconFile=tools\app.ico
 UninstallDisplayIcon={app}\ai_timekeeper.exe
 UninstallDisplayName=问记
@@ -149,3 +149,4 @@ begin
       Log('保留数据目录 ' + DataDir);
   end;
 end;
+
