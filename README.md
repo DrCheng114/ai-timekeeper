@@ -27,7 +27,7 @@
 
 ## 三、运行与构建
 
-环境要求：Windows 10 及以上，Flutter 3.x。
+环境要求：Windows 10 及以上、Flutter 3.x、Inno Setup 6。
 
 从源码运行：
 
@@ -47,7 +47,7 @@ flutter build windows --release
 ISCC tools\setup.iss
 ```
 
-产物位于 `dist\` 目录。
+产物为 `wenji_v1.6_setup.exe`，位于 `dist\` 目录。
 
 两种获取方式：
 
