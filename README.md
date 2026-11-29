@@ -1,5 +1,4 @@
-![许可证：MIT](https://img.shields.io/badge/许可证-MIT-green)
-
+﻿
 # 问记
 
 作者：DrCheng114
