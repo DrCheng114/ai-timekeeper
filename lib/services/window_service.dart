@@ -20,6 +20,9 @@ class WindowService with WindowListener {
   /// 托盘不可用时，关窗就等于退出：先让调用方收尾再放手。
   VoidCallback? _onExitRequested;
 
+  /// 关窗隐藏到托盘前先落盘一次。
+  VoidCallback? _onCloseToTray;
+
   bool get isCloseToTrayEnabled => _preventClose;
 
   /// [preventClose] 只有在托盘创建成功后才为 true。
@@ -28,14 +31,16 @@ class WindowService with WindowListener {
   Future<void> initialize({
     required bool preventClose,
     VoidCallback? onExitRequested,
+    VoidCallback? onCloseToTray,
     bool showOnStart = true,
     String title = kAppName,
   }) async {
     _onExitRequested = onExitRequested;
+    _onCloseToTray = onCloseToTray;
     if (_initialized) return;
     await windowManager.ensureInitialized();
 
-    const options = WindowOptions(
+    final options = WindowOptions(
       size: Size(kWindowWidth, kWindowHeight),
       minimumSize: Size(kWindowMinWidth, kWindowMinHeight),
       center: true,
@@ -65,6 +70,7 @@ class WindowService with WindowListener {
   @override
   void onWindowClose() {
     if (_preventClose) {
+      _onCloseToTray?.call();
       unawaited(hide());
       return;
     }

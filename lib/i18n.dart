@@ -1,7 +1,7 @@
 // 应用内文案：所有用户可见文本只从这里取，lang 由 config.json 决定。
 // 繁体遵循台湾地区用语（预设、档案、汇出、设定、外观、使用者），英文用 sentence case。
 
-import 'package:flutter/widgets.dart' show BuildContext, InheritedWidget, Widget;
+import 'package:flutter/widgets.dart' show BuildContext, InheritedWidget;
 
 /// 界面语言。id 即 config.json 里 lang 的合法值。
 enum AppLang { zhCN, zhTW, en }
@@ -81,6 +81,158 @@ class Strings {
     'usageTipsTitle': <String>['使用小贴士', '使用小提示', 'Usage tips'],
     'usageTipsAll': <String>['全部', '全部', 'All'],
     'allTipsTitle': <String>['全部使用小贴士', '全部使用小提示', 'All usage tips'],
+    'tipsEmpty': <String>['暂无小贴士', '暫無小提示', 'No tips available'],
+    'tipsTagGeneric': <String>['通用', '通用', 'General'],
+    'crashTitle': <String>['出现问题了', '發生問題了', 'Something went wrong'],
+    'crashExport': <String>['导出错误报告', '匯出錯誤報告', 'Export report'],
+    'crashExported': <String>['已导出，点击可再次定位', '已匯出，點擊可再次定位', 'Exported, tap to locate again'],
+    'crashRestart': <String>['重启问记', '重新啟動問記', 'Restart wenji'],
+    'crashLater': <String>['下次再说', '下次再說', 'Maybe later'],
+    'crashVersionLabel': <String>['版本', '版本', 'Version'],
+    'crashTimeLabel': <String>['发生时间', '發生時間', 'Time'],
+    'crashReportPathLabel': <String>['报告路径', '報告路徑', 'Report path'],
+    'crashHealthTitle': <String>['启动自检未通过', '啟動自我檢查未通過', 'Startup self-check failed'],
+    'crashClearSuppression': <String>['清除错误抑制记录', '清除錯誤抑制記錄', 'Clear error suppression'],
+    'crashSuppressionCleared': <String>['已清除', '已清除', 'Cleared'],
+    'crashSimulatedError': <String>['模拟错误（手动验证报告界面）', '模擬錯誤（手動驗證報告介面）', 'Simulated error (manual report UI check)'],
+    'crashSummaryLabel': <String>['摘要', '摘要', 'Summary'],
+    'crashTypeLabel': <String>['异常类型', '異常類型', 'Exception type'],
+    'selfCheck': <String>['运行自检', '執行自我檢查', 'Run self-check'],
+    'selfCheckResult': <String>['自检结果', '自我檢查結果', 'Self-check result'],
+    'exportDiagnostic': <String>['导出诊断报告', '匯出診斷報告', 'Export diagnostic report'],
+    'close': <String>['关闭', '關閉', 'Close'],
+    'checkDirs': <String>['目录可写', '目錄可寫', 'Directories writable'],
+    'checkConfig': <String>['config 可解析', 'config 可解析', 'config parseable'],
+    'checkLock': <String>['app.lock 可写', 'app.lock 可寫', 'app.lock writable'],
+    'checkTray': <String>['托盘可用', '托盤可用', 'Tray available'],
+    'eggSelfViewTitle': <String>['问记的自我记录', '問記的自我記錄', "Wenji's self record"],
+    'eggAuthorNoteTitle': <String>['写在一万行之后', '寫在一萬行之後', 'After ten thousand lines'],
+    'eggAuthorNoteLink': <String>['作者留言', '作者留言', "Author's note"],
+    'eggAuthorNoteBody': <String>[
+      '最初只是想给自己一个清楚的计时：在 AI 应用里输入了多久，等了多久。只按软件名识别，是因为聊天内容属于使用者，不该被读，也不该被存。选 MIT，是希望有人愿意接手，把它改成更适合自己工作流的样子。',
+      '最初只是想給自己一個清楚的計時：在 AI 應用程式裡輸入了多久，等了多久。只按軟體名稱識別，是因為聊天內容屬於使用者，不該被讀，也不該被存。選 MIT，是希望有人願意接手，把它改成更適合自己工作流程的樣子。',
+      'It began as a simple timer for myself: how long I typed in an AI app and how long I waited. Only app names are read, because chat content belongs to the user and should neither be read nor stored. MIT was chosen so anyone can take it and shape it into a better fit for their own workflow.',
+    ],
+    'milestone100': <String>[
+      '累计输入满 100 小时。问记记得这些安静的时间。',
+      '累計輸入滿 100 小時。問記記得這些安靜的時間。',
+      '100 hours of input recorded. Wenji remembers the quiet hours.',
+    ],
+    'milestone500': <String>[
+      '累计输入满 500 小时。你还在，问记也还在。',
+      '累計輸入滿 500 小時。你還在，問記也還在。',
+      '500 hours of input recorded. You are still here, and so is Wenji.',
+    ],
+    'milestone1000': <String>[
+      '累计输入满 1000 小时。这些时间都留在你自己的机器上。',
+      '累計輸入滿 1000 小時。這些時間都留在你自己的機器上。',
+      '1000 hours of input recorded. All of it stayed on your own machine.',
+    ],
+    'eggDataTitle': <String>['数据在哪里', '資料在哪裡', 'Where the data lives'],
+    'eggDataStorage': <String>[
+      '存储位置：records 存每日计时，logs 存运行日志，avatars 存可选形象图，config.json 存偏好与彩蛋记录。',
+      '儲存位置：records 存每日計時，logs 存執行日誌，avatars 存可選形象圖，config.json 存偏好與彩蛋記錄。',
+      'Storage: records holds daily timings, logs holds runtime logs, avatars holds optional images, config.json holds preferences and egg records.',
+    ],
+    'eggDataRead': <String>[
+      '读取范围：只取进程名与窗口标题，名单内窗口连标题也不读。',
+      '讀取範圍：只取行程名稱與視窗標題，名單內視窗連標題也不讀。',
+      'Scope: only process names and window titles are read; known apps are matched by name alone.',
+    ],
+    'eggDataNetwork': <String>[
+      '网络行为：除检查更新外不发起请求，不统计不上报。',
+      '網路行為：除檢查更新外不發出請求，不統計不上報。',
+      'Network: no requests except update checks; nothing is counted or uploaded.',
+    ],
+    'eggDataDelete': <String>[
+      '删除方式：卸载或手动删目录，同一批文件。',
+      '刪除方式：解除安裝或手動刪目錄，同一批檔案。',
+      'Deletion: uninstall or delete the folder manually; it is the same set of files.',
+    ],
+    'eggDataOpenDir': <String>['打开数据目录', '開啟資料目錄', 'Open data folder'],
+    'eggGeoTitle': <String>['问记的地理视角', '問記的地理視角', "Wenji's geographic view"],
+    'eggGeoNote': <String>[
+      '换算：每秒 360/86400 度经度，1 小时 = 15 度；起点 114.53°E、35.76°N；公里 = 经度差 × 111.32 × cos(35.76°)。',
+      '換算：每秒 360/86400 度經度，1 小時 = 15 度；起點 114.53°E、35.76°N；公里 = 經度差 × 111.32 × cos(35.76°)。',
+      'Conversion: 360/86400 degrees of longitude per second, 1 hour = 15 degrees; origin 114.53E, 35.76N; km = degrees x 111.32 x cos(35.76).',
+    ],
+    'eggTimelineTitle': <String>['一万行之前', '一萬行之前', 'Before ten thousand lines'],
+    'eggTimelineNote': <String>[
+      '以下为仓库真实提交，未收录的版本无对应记录',
+      '以下為倉庫真實提交，未收錄的版本無對應記錄',
+      'These are real commits from the repository; versions not listed have no matching record',
+    ],
+    'eggPanelTitle': <String>['彩蛋', '彩蛋', 'Easter eggs'],
+    'eggPanelFound': <String>['独立发现', '獨立發現', 'Found independently'],
+    'eggPanelRevealed': <String>['提示后触发', '提示後觸發', 'Found after a hint'],
+    'eggPanelKnown': <String>['已知晓未触发', '已知曉未觸發', 'Known but not triggered'],
+    'eggPanelUnknown': <String>['未发现', '未發現', 'Undiscovered'],
+    'eggPanelReset': <String>['重置记录', '重置記錄', 'Reset records'],
+    'eggPanelClose': <String>['关闭', '關閉', 'Close'],
+    'eggPanelResetConfirm': <String>[
+      '确认清空彩蛋记录？',
+      '確認清空彩蛋記錄？',
+      'Clear all egg records?'
+    ],
+    'eggName1': <String>['自我记录', '自我記錄', 'Self record'],
+    'eggName2': <String>['作者留言', '作者留言', "Author's note"],
+    'eggName3': <String>['深夜提醒', '深夜提醒', 'Late-night reminder'],
+    'eggName4': <String>['里程碑', '里程碑', 'Milestone'],
+    'eggName5': <String>['数据主权', '資料主權', 'Data sovereignty'],
+    'eggName6': <String>['地理视角', '地理視角', 'Geographic view'],
+    'eggName7': <String>['开源纪念', '開源紀念', 'Open-source memorial'],
+    'eggHint1': <String>['长按今日概览标题 2 秒', '長按今日概覽標題 2 秒', 'Long-press the Today title for 2s'],
+    'eggHint2': <String>['连点作者名 5 次', '連點作者名 5 次', 'Tap the author name 5 times'],
+    'eggHint3': <String>['23~4 点打开关于区', '23~4 點開啟關於區', 'Open About between 11pm and 4am'],
+    'eggHint4': <String>['累计输入跨过 100/500/1000 小时', '累計輸入跨過 100/500/1000 小時', 'Input crosses 100/500/1000 hours'],
+    'eggHint5': <String>['连点隐私说明 7 次', '連點隱私說明 7 次', 'Tap the privacy note 7 times'],
+    'eggHint6': <String>['连点顶部问记标题 5 次', '連點頂部問記標題 5 次', 'Tap the top Wenji title 5 times'],
+    'eggHint7': <String>['连点 MIT License 7 次', '連點 MIT License 7 次', 'Tap MIT License 7 times'],
+    'exportData': <String>['导出数据', '匯出資料', 'Export data'],
+    'exportCsvItem': <String>['导出 CSV', '匯出 CSV', 'Export CSV'],
+    'copyWeekly': <String>['复制周报到剪贴板', '複製週報到剪貼簿', 'Copy weekly report to clipboard'],
+    'weeklyCopied': <String>['已复制', '已複製', 'Copied'],
+    'backupData': <String>['备份数据', '備份資料', 'Back up data'],
+    'restoreData': <String>['从备份恢复', '從備份恢復', 'Restore from backup'],
+    'restoreOldPrompt': <String>['备份版本较旧（{version}），仍要恢复吗', '備份版本較舊（{version}），仍要恢復嗎', 'The backup version ({version}) is older. Restore anyway?'],
+    'restoreNoVersionPrompt': <String>['该备份未记录版本，仍要恢复吗', '該備份未記錄版本，仍要恢復嗎', 'This backup has no recorded version. Restore anyway?'],
+    'restoreRestart': <String>['恢复完成，请重启程序生效', '恢復完成，請重新啟動程式生效', 'Restore complete. Restart the app to apply.'],
+    'aliasEntry': <String>['应用别名', '應用程式別名', 'App aliases'],
+    'hotkeyHint': <String>['全局快捷键 Ctrl+Alt+W 可随时唤起主窗口', '全域快捷鍵 Ctrl+Alt+W 可隨時喚起主視窗', 'Global shortcut Ctrl+Alt+W brings the main window forward'],
+    'restRemindEnabled': <String>['休息提醒', '休息提醒', 'Rest reminder'],
+    'restRemindMinutes': <String>['提醒间隔（分钟）', '提醒間隔（分鐘）', 'Reminder interval (minutes)'],
+    'pomodoroEnabled': <String>['番茄钟', '番茄鐘', 'Pomodoro'],
+    'pomodoroMinutes': <String>['专注时长（分钟）', '專注時長（分鐘）', 'Focus length (minutes)'],
+    'weeklyTitle': <String>['本周周报', '本週週報', 'Weekly report'],
+    'weeklyInput': <String>['总输入', '總輸入', 'Total input'],
+    'weeklyWait': <String>['总等待', '總等待', 'Total wait'],
+    'weeklyTop': <String>['应用 Top 5', '應用程式 Top 5', 'Top 5 apps'],
+    'weeklyEmpty': <String>['暂无数据', '暫無資料', 'No data yet'],
+    'heatmapTitle': <String>['年度热力图', '年度熱力圖', 'Annual heatmap'],
+    'weekCompareSame': <String>['本周与上周持平', '本週與上週持平', 'Same as last week'],
+    'weekNoData': <String>['上周无数据', '上週無資料', 'No data last week'],
+    'dailyGoal': <String>['日均目标（分钟）', '日均目標（分鐘）', 'Daily goal (minutes)'],
+    'guideTitle6': <String>['更多功能', '更多功能', 'More features'],
+    'guideTitle7': <String>['彩蛋', '彩蛋', 'Easter eggs'],
+    'guideBody6': <String>[
+      '这里还有几样顺手的工具：导出数据、休息提醒、热力图与全局快捷键。\n在 exe 旁放一个 portable.txt 即进入便携模式，数据存到 exe 同级的 data 目录且不写注册表自启；再次双击程序只会把已运行的窗口显示并置前。',
+      '這裡還有幾樣順手的工具：匯出資料、休息提醒、熱力圖與全域快捷鍵。\n在 exe 旁放一個 portable.txt 即進入攜帶模式，資料存到 exe 同級的 data 目錄且不寫登錄檔自啟；再次雙擊程式只會把已執行的視窗顯示並置前。',
+      'A few more tools are here: data export, rest reminders, the heatmap and a global shortcut.\nPut a portable.txt next to the exe for portable mode: data goes into a data folder beside the exe and no startup registry entry is written. Launching again only brings the running window forward.',
+    ],
+    'guideBody7': <String>[
+      '设置区「彩蛋」按钮可查看全部七个彩蛋的触发方式，并区分「独立发现」与「提示后触发」。自行发现的彩蛋不会被提前剧透。',
+      '設定區「彩蛋」按鈕可查看全部七個彩蛋的觸發方式，並區分「獨立發現」與「提示後觸發」。自行發現的彩蛋不會被提前劇透。',
+      'The Easter eggs button in settings lists all seven triggers and marks which were found independently. Nothing is spoiled in advance.',
+    ],
+    'featExportTitle': <String>['导出数据', '匯出資料', 'Export data'],
+    'featExportDesc': <String>['CSV 与周报，随时带走本机统计。', 'CSV 與週報，隨時帶走本機統計。', 'CSV and weekly reports keep your stats portable.'],
+    'featRestTitle': <String>['休息提醒与番茄钟', '休息提醒與番茄鐘', 'Rest reminder and Pomodoro'],
+    'featRestDesc': <String>['连续输入按时提醒，专注段结束自动安排休息。', '連續輸入按時提醒，專注段結束自動安排休息。', 'Timed reminders for long typing sessions and automatic breaks.'],
+    'featHeatmapTitle': <String>['年度热力图与连续天数', '年度熱力圖與連續天數', 'Heatmap and streak'],
+    'featHeatmapDesc': <String>['一年输入强度尽收眼底，达标天数连成记录。', '一年輸入強度盡收眼底，達標天數連成記錄。', 'A year of input at a glance, with goal days in a row.'],
+    'featHotkeyTitle': <String>['全局快捷键', '全域快捷鍵', 'Global shortcut'],
+    'featHotkeyDesc': <String>['Ctrl+Alt+W 随时唤起主窗口。', 'Ctrl+Alt+W 隨時喚起主視窗。', 'Ctrl+Alt+W brings the main window forward.'],
+
     'bannerInput': <String>['今日输入  ', '今日輸入  ', 'Input today  '],
     'bannerWait': <String>['今日等待  ', '今日等待  ', 'Wait today  '],
     'bannerTotal': <String>['今日合计  ', '今日合計  ', 'Total today  '],
@@ -91,6 +243,23 @@ class Strings {
     'pauseTooltip': <String>['暂停记录', '暫停記錄', 'Pause tracking'],
     'resumeTooltip': <String>['继续记录', '繼續記錄', 'Resume tracking'],
     'languageTitle': <String>['语言', '語言', 'Language'],
+    'tipsPlaceholder': <String>['正在准备使用贴士…', '正在準備使用提示…', 'Preparing tips…'],
+    'settingLanguageSection': <String>['语言', '語言', 'Language'],
+    'languageOptionZhCN': <String>['简体中文', '簡體中文', 'Simplified Chinese'],
+    'languageOptionZhTW': <String>['繁體中文', '繁體中文', 'Traditional Chinese'],
+    'languageOptionEn': <String>['English', 'English', 'English'],
+    'targetPrefix': <String>['操作对象：', '操作對象：', 'Target: '],
+    'targetNoneHint': <String>['暂无（先把窗口切到别的程序再切回来）', '暫無（先把視窗切到別的程式再切回來）', 'none (switch to another app and back)'],
+    'settingBindWindow': <String>['绑定窗口', '綁定視窗', 'Bind window'],
+    'settingRemoveBinding': <String>['删除绑定', '刪除綁定', 'Remove binding'],
+    'settingAutostartHint': <String>['关闭时同时删除新旧两个自启值', '關閉時同時刪除新舊兩個自啟值', 'Removing also clears both old and new startup entries'],
+    'portableAutostartHint': <String>[
+      '便携模式下不写注册表自启项，此开关不可用。',
+      '攜帶模式下不寫登錄檔自啟項目，此開關無法使用。',
+      'Portable mode does not write a startup registry entry, so this switch is unavailable.',
+    ],
+    'trayUnavailableHint': <String>['托盘不可用，重启程序可重试', '托盤無法使用，重新啟動程式可重試', 'Tray unavailable; restart the app to retry'],
+    'allowedTipDetail': <String>['（该软件下次启动时生效）', '（該軟體下次啟動時生效）', ' (takes effect the next time the app starts)'],
     'settingAutostart': <String>['开机自启', '開機自啟', 'Start at login'],
     'settingSilentStart': <String>['静默启动', '靜默啟動', 'Silent start'],
     'settingHideTrayIcon': <String>['隐藏托盘图标', '隱藏托盤圖示', 'Hide tray icon'],
@@ -138,7 +307,7 @@ class Strings {
     'uninstallDialogContent': <String>['确认后先保存当前数据，再启动卸载程序。卸载由安装程序完成，本程序不会自行删除任何文件。', '確認後先儲存目前資料，再啟動解除安裝程式。解除安裝由安裝程式完成，本程式不會自行刪除任何檔案。', 'Your current data is saved before the uninstaller starts. The installer performs the uninstall; wenji never deletes files by itself.'],
     'uninstallCancel': <String>['取消', '取消', 'Cancel'],
     'uninstallConfirm': <String>['确认卸载', '確認解除安裝', 'Uninstall'],
-    'uninstallLaunchFailed': <String>['无法启动卸载程序，请手动运行 $base 下的卸载器。', '無法啟動解除安裝程式，請手動執行 $base 下的解除安裝程式。', 'Could not start the uninstaller. Please run the uninstaller under $base manually.'],
+    'uninstallLaunchFailed': <String>['无法启动卸载程序，请手动运行 \$base 下的卸载器。', '無法啟動解除安裝程式，請手動執行 \$base 下的解除安裝程式。', 'Could not start the uninstaller. Please run the uninstaller under \$base manually.'],
     'uninstallerMissing': <String>['未找到卸载程序，按钮不可用。', '找不到解除安裝程式，按鈕無法使用。', 'Uninstaller not found; the button is disabled.'],
     'aboutLicense': <String>['MIT License · 开源可修改', 'MIT 授權 · 開源可修改', 'MIT License · open source and modifiable'],
     'trayErrorBanner': <String>['托盘初始化失败：关闭窗口将直接退出程序。', '托盤初始化失敗：關閉視窗將直接結束程式。', 'Tray initialization failed: closing the window will quit the app.'],
@@ -194,6 +363,236 @@ class Strings {
   String get usageTipsTitle => _t('usageTipsTitle');
   String get usageTipsAll => _t('usageTipsAll');
   String get allTipsTitle => _t('allTipsTitle');
+  String get tipsEmpty => _t('tipsEmpty');
+  String get tipsTagGeneric => _t('tipsTagGeneric');
+  String get crashTitle => _t('crashTitle');
+  String get crashExport => _t('crashExport');
+  String get crashExported => _t('crashExported');
+  String get crashRestart => _t('crashRestart');
+  String get crashLater => _t('crashLater');
+  String get crashVersionLabel => _t('crashVersionLabel');
+  String get crashTimeLabel => _t('crashTimeLabel');
+  String get crashReportPathLabel => _t('crashReportPathLabel');
+  String get crashHealthTitle => _t('crashHealthTitle');
+  String get crashClearSuppression => _t('crashClearSuppression');
+  String get crashSuppressionCleared => _t('crashSuppressionCleared');
+  String get crashSimulatedError => _t('crashSimulatedError');
+  String get crashSummaryLabel => _t('crashSummaryLabel');
+  String get crashTypeLabel => _t('crashTypeLabel');
+  String get selfCheck => _t('selfCheck');
+  String get selfCheckResult => _t('selfCheckResult');
+  String get exportDiagnostic => _t('exportDiagnostic');
+  String get close => _t('close');
+  String get checkDirs => _t('checkDirs');
+  String get checkConfig => _t('checkConfig');
+  String get checkLock => _t('checkLock');
+  String get checkTray => _t('checkTray');
+
+  String get eggSelfViewTitle => _t('eggSelfViewTitle');
+  String get eggAuthorNoteTitle => _t('eggAuthorNoteTitle');
+  String get eggAuthorNoteLink => _t('eggAuthorNoteLink');
+  String get eggAuthorNoteBody => _t('eggAuthorNoteBody');
+  String get milestone100 => _t('milestone100');
+  String get milestone500 => _t('milestone500');
+  String get milestone1000 => _t('milestone1000');
+
+  String eggSelfViewLaunch(int n) => switch (lang) {
+        AppLang.zhTW => '累計啟動 $n 次',
+        AppLang.en => 'Launched $n times',
+        _ => '累计启动 $n 次',
+      };
+
+  String eggSelfViewRuntime(int hours, int minutes) => switch (lang) {
+        AppLang.zhTW => '累計運行 $hours 小時 $minutes 分鐘',
+        AppLang.en => 'Ran for $hours h $minutes min',
+        _ => '累计运行 $hours 小时 $minutes 分钟',
+      };
+
+  String eggSelfViewSettings(int n) => switch (lang) {
+        AppLang.zhTW => '設定區開啟 $n 次',
+        AppLang.en => 'Settings opened $n times',
+        _ => '设置区打开 $n 次',
+      };
+
+  String eggSelfViewTips(int n) => switch (lang) {
+        AppLang.zhTW => '提示輪播過 $n 條',
+        AppLang.en => '$n tips rotated',
+        _ => '贴士轮播过 $n 条',
+      };
+
+  String eggSelfViewDays(int n) => switch (lang) {
+        AppLang.zhTW => '資料從未離開本機的第 $n 天',
+        AppLang.en => 'Day $n with all data kept on this machine',
+        _ => '数据从未离开本机的第 $n 天',
+      };
+
+  String eggSelfViewInstallAt(String date) => switch (lang) {
+        AppLang.zhTW => '首次安裝於 $date',
+        AppLang.en => 'First installed on $date',
+        _ => '首次安装于 $date',
+      };
+
+  String eggLateNight(int hour, int minute) {
+    final mm = minute.toString().padLeft(2, '0');
+    return switch (lang) {
+      AppLang.zhTW => '現在是凌晨 $hour 點 $mm 分。問記在替你數著，但沒人替你睡覺。',
+      AppLang.en => 'It is $hour:$mm at night. Wenji is counting for you, but nobody is sleeping for you.',
+      _ => '现在是凌晨 $hour 点 $mm 分。问记在替你数着，但没人替你睡觉。',
+    };
+  }
+
+  String milestoneText(String value) => switch (value) {
+        '100' => milestone100,
+        '500' => milestone500,
+        '1000' => milestone1000,
+        _ => milestone100,
+      };
+
+  String get eggDataTitle => _t('eggDataTitle');
+  String get eggDataStorage => _t('eggDataStorage');
+  String get eggDataRead => _t('eggDataRead');
+  String get eggDataNetwork => _t('eggDataNetwork');
+  String get eggDataDelete => _t('eggDataDelete');
+  String get eggDataOpenDir => _t('eggDataOpenDir');
+  String get eggGeoTitle => _t('eggGeoTitle');
+  String get eggGeoNote => _t('eggGeoNote');
+  String get eggTimelineTitle => _t('eggTimelineTitle');
+  String get eggTimelineNote => _t('eggTimelineNote');
+  String get eggPanelTitle => _t('eggPanelTitle');
+  String get eggPanelFound => _t('eggPanelFound');
+  String get eggPanelRevealed => _t('eggPanelRevealed');
+  String get eggPanelKnown => _t('eggPanelKnown');
+  String get eggPanelUnknown => _t('eggPanelUnknown');
+  String get eggPanelReset => _t('eggPanelReset');
+  String get eggPanelClose => _t('eggPanelClose');
+
+  String get exportData => _t('exportData');
+  String get exportCsvItem => _t('exportCsvItem');
+  String get copyWeekly => _t('copyWeekly');
+  String get weeklyCopied => _t('weeklyCopied');
+  String get backupData => _t('backupData');
+  String get restoreData => _t('restoreData');
+  String get restoreNoVersionPrompt => _t('restoreNoVersionPrompt');
+
+  String restoreOldPrompt(String version) =>
+      _t('restoreOldPrompt').replaceAll('{version}', version);
+  String get restoreRestart => _t('restoreRestart');
+  String get aliasEntry => _t('aliasEntry');
+  String get hotkeyHint => _t('hotkeyHint');
+  String get restRemindEnabled => _t('restRemindEnabled');
+  String get restRemindMinutes => _t('restRemindMinutes');
+  String get pomodoroEnabled => _t('pomodoroEnabled');
+  String get pomodoroMinutes => _t('pomodoroMinutes');
+  String get weeklyTitle => _t('weeklyTitle');
+  String get weeklyInput => _t('weeklyInput');
+  String get weeklyWait => _t('weeklyWait');
+  String get weeklyTop => _t('weeklyTop');
+  String get weeklyEmpty => _t('weeklyEmpty');
+  String get heatmapTitle => _t('heatmapTitle');
+  String get weekCompareSame => _t('weekCompareSame');
+  String get weekNoData => _t('weekNoData');
+  String get dailyGoal => _t('dailyGoal');
+  String get guideTitle6 => _t('guideTitle6');
+  String get guideTitle7 => _t('guideTitle7');
+  String get guideBody6 => _t('guideBody6');
+  String get guideBody7 => _t('guideBody7');
+  String get featExportTitle => _t('featExportTitle');
+  String get featExportDesc => _t('featExportDesc');
+  String get featRestTitle => _t('featRestTitle');
+  String get featRestDesc => _t('featRestDesc');
+  String get featHeatmapTitle => _t('featHeatmapTitle');
+  String get featHeatmapDesc => _t('featHeatmapDesc');
+  String get featHotkeyTitle => _t('featHotkeyTitle');
+  String get featHotkeyDesc => _t('featHotkeyDesc');
+
+  String streakLine(int days) => switch (lang) {
+        AppLang.zhTW => '連續 $days 天達成',
+        AppLang.en => '$days-day streak',
+        _ => '连续 $days 天达成',
+      };
+
+  String weekCompareMore(int hours, int minutes) => switch (lang) {
+        AppLang.zhTW => '本週比上週多 $hours 小時 $minutes 分',
+        AppLang.en => 'This week: $hours h $minutes min more than last week',
+        _ => '本周比上周多 $hours 小时 $minutes 分',
+      };
+
+  String weekCompareLess(int hours, int minutes) => switch (lang) {
+        AppLang.zhTW => '本週比上週少 $hours 小時 $minutes 分',
+        AppLang.en => 'This week: $hours h $minutes min less than last week',
+        _ => '本周比上周少 $hours 小时 $minutes 分',
+      };
+
+  String startupLine(int days, int hours) => switch (lang) {
+        AppLang.zhTW => '離開 $days 天，上次累計 $hours 小時',
+        AppLang.en => 'Away for $days days; last total $hours hours',
+        _ => '离开 $days 天，上次累计 $hours 小时',
+      };
+
+  String restBubble(int minutes) => switch (lang) {
+        AppLang.zhTW => '已連續 $minutes 分鐘，起來走兩步',
+        AppLang.en => 'You have typed for $minutes minutes straight. Get up and move.',
+        _ => '已连续 $minutes 分钟，起来走两步',
+      };
+
+  String pomodoroBubble(int segment) => switch (lang) {
+        AppLang.zhTW => '第 $segment 段完成，休息 5 分鐘',
+        AppLang.en => 'Segment $segment complete. Take a 5-minute break.',
+        _ => '第 $segment 段完成，休息 5 分钟',
+      };
+
+  String weeklyCompare(int inputDelta, int waitDelta) => switch (lang) {
+        AppLang.zhTW => '與上週相比：輸入 $inputDelta%，等待 $waitDelta%',
+        AppLang.en => 'Vs last week: input $inputDelta%, wait $waitDelta%',
+        _ => '与上周相比：输入 $inputDelta%，等待 $waitDelta%',
+      };
+  String get eggPanelResetConfirm => _t('eggPanelResetConfirm');
+
+  String eggName(int id) => switch (id) {
+        1 => _t('eggName1'),
+        2 => _t('eggName2'),
+        3 => _t('eggName3'),
+        4 => _t('eggName4'),
+        5 => _t('eggName5'),
+        6 => _t('eggName6'),
+        _ => _t('eggName7'),
+      };
+
+  String eggHint(int id) => switch (id) {
+        1 => _t('eggHint1'),
+        2 => _t('eggHint2'),
+        3 => _t('eggHint3'),
+        4 => _t('eggHint4'),
+        5 => _t('eggHint5'),
+        6 => _t('eggHint6'),
+        _ => _t('eggHint7'),
+      };
+
+  String eggPanelIndependent(int n) => switch (lang) {
+        AppLang.zhTW => '獨立發現 $n / 7',
+        AppLang.en => 'Found independently $n / 7',
+        _ => '独立发现 $n / 7',
+      };
+
+  String eggGeoHours(int hours, int minutes) => switch (lang) {
+        AppLang.zhTW => '累計輸入 $hours 小時 $minutes 分鐘',
+        AppLang.en => 'Total input $hours h $minutes min',
+        _ => '累计输入 $hours 小时 $minutes 分钟',
+      };
+
+  String eggGeoEast(double degrees, double km) => switch (lang) {
+        AppLang.zhTW => '向東 ${degrees.toStringAsFixed(1)} 度、約 ${km.toStringAsFixed(1)} 公里',
+        AppLang.en => 'East ${degrees.toStringAsFixed(1)} degrees, about ${km.toStringAsFixed(1)} km',
+        _ => '向东 ${degrees.toStringAsFixed(1)} 度、约 ${km.toStringAsFixed(1)} 公里',
+      };
+
+  String eggGeoOrbit(int circles, double rest, double landing) => switch (lang) {
+        AppLang.zhTW =>
+          '繞地球 $circles 圈又 ${rest.toStringAsFixed(1)} 度，落點 ${landing.toStringAsFixed(1)}°E',
+        AppLang.en =>
+          '$circles orbits plus ${rest.toStringAsFixed(1)} degrees, landing ${landing.toStringAsFixed(1)}E',
+        _ => '绕地球 $circles 圈又 ${rest.toStringAsFixed(1)} 度，落点 ${landing.toStringAsFixed(1)}°E',
+      };
   String get bannerInput => _t('bannerInput');
   String get bannerWait => _t('bannerWait');
   String get bannerTotal => _t('bannerTotal');
@@ -204,6 +603,24 @@ class Strings {
   String get pauseTooltip => _t('pauseTooltip');
   String get resumeTooltip => _t('resumeTooltip');
   String get languageTitle => _t('languageTitle');
+  String get tipsPlaceholder => _t('tipsPlaceholder');
+  String get settingLanguageSection => _t('settingLanguageSection');
+  String get languageOptionZhCN => _t('languageOptionZhCN');
+  String get languageOptionZhTW => _t('languageOptionZhTW');
+  String get languageOptionEn => _t('languageOptionEn');
+  String get targetPrefix => _t('targetPrefix');
+  String get targetNoneHint => _t('targetNoneHint');
+  String get settingBindWindow => _t('settingBindWindow');
+  String get settingRemoveBinding => _t('settingRemoveBinding');
+  String get settingAutostartHint => _t('settingAutostartHint');
+  String get portableAutostartHint => _t('portableAutostartHint');
+  String get trayUnavailableHint => _t('trayUnavailableHint');
+  String get allowedTipDetail => _t('allowedTipDetail');
+
+  String millisecondsValue(int value) =>
+      lang == AppLang.en ? '$value ms' : '$value 毫秒';
+  String secondsValue(int value) =>
+      lang == AppLang.en ? '$value s' : '$value 秒';
   String get settingAutostart => _t('settingAutostart');
   String get settingSilentStart => _t('settingSilentStart');
   String get settingHideTrayIcon => _t('settingHideTrayIcon');
@@ -330,16 +747,20 @@ class Strings {
   String authorLabel(String author) =>
       lang == AppLang.en ? 'By $author' : '作者 $author';
 
-  String builtInAppsLine(int count, String names) => '$builtInAppsHint$count：$names';
+  String builtInAppsLine(int count, String names) => lang == AppLang.en
+      ? '$builtInAppsHint$count: $names'
+      : '$builtInAppsHint$count：$names';
 
-  String pageCounter(int page) => '${page + 1}/5';
+  String pageCounter(int page) => '${page + 1}/7';
 
   String guideTitle(int page) => switch (page) {
         0 => guideTitle1,
         1 => guideTitle2,
         2 => guideTitle3,
         3 => guideTitle4,
-        _ => guideTitle5,
+        4 => guideTitle5,
+        5 => guideTitle6,
+        _ => guideTitle7,
       };
 
   String guideBody(int page) => switch (page) {
@@ -347,7 +768,9 @@ class Strings {
         1 => guideBody2,
         2 => guideBody3,
         3 => guideBody4,
-        _ => guideBody5,
+        4 => guideBody5,
+        5 => guideBody6,
+        _ => guideBody7,
       };
 
   /// 日期格式按语言选择：中文本地格式 / 英文星期在前。

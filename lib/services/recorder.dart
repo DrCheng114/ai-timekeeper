@@ -26,6 +26,10 @@ class Recorder extends ChangeNotifier {
   Timer? _saveTimer;
   bool _saving = false;
 
+  /// 自动快照：每 5 分钟检查一次，输入增量超过 60 秒立即落盘。
+  Timer? _snapshotTimer;
+  int _inputMillisAtLastFlush = 0;
+
   /// 连续写盘失败次数；到阈值后界面显示「保存失败」，成功一次就清零。
   int _saveFailures = 0;
   bool _saveFailed = false;
@@ -71,6 +75,13 @@ class Recorder extends ChangeNotifier {
   TickCategory _prevCategory = TickCategory.none;
   bool _prevTickable = false;
   String? _prevProcessName;
+
+  // 连续输入与番茄钟：复用 1 秒采样 tick，不新增 Timer。
+  int _continuousTypingSeconds = 0;
+  int _pomodoroFocusSeconds = 0;
+  int _pomodoroRestSeconds = 0;
+  int _pomodoroSegment = 0;
+  void Function(String message)? onReminder;
 
   // 最近一个非本程序的前台窗口。只记信息，不做存活检测，退出后也不清空。
   OperationTarget? _target;
@@ -131,7 +142,9 @@ class Recorder extends ChangeNotifier {
       final loaded = await store.load(formatDateKey(DateTime.now()));
       _today = loaded;
       _dirty = false;
+      _inputMillisAtLastFlush = loaded.inputMillis;
       debugPrint('[INIT] 载入记录 date=${loaded.date} apps=${loaded.apps.length} input=${loaded.inputMillis} wait=${loaded.waitMillis} dirty=$_dirty');
+      _checkNewestRecordMtime(store, loaded);
     } catch (error, stackTrace) {
       debugPrint('[INIT] 载入失败 ${error.runtimeType}: $error\n$stackTrace');
       // 原始异常写进日志：继续以空数据启动，不弹框、不退出。
@@ -142,7 +155,61 @@ class Recorder extends ChangeNotifier {
 
     await _scanAvatars(store);
     unawaited(_prune(store));
+    unawaited(_pruneLogsByMtime(store));
     debugPrint('[INIT] exit');
+  }
+
+  /// 启动自检：最新日文件的 mtime 早于最后累计时刻时记一行 WARN，不做处理。
+  void _checkNewestRecordMtime(RecordStore store, DailyRecord loaded) {
+    try {
+      final dir = store.recordsDirectory;
+      if (!dir.existsSync()) return;
+      File? newest;
+      DateTime? newestMtime;
+      for (final entity in dir.listSync()) {
+        if (entity is! File ||
+            !entity.uri.pathSegments.last.endsWith('.json')) {
+          continue;
+        }
+        final mtime = entity.statSync().modified;
+        if (newestMtime == null || mtime.isAfter(newestMtime)) {
+          newest = entity;
+          newestMtime = mtime;
+        }
+      }
+      if (newest == null || newestMtime == null) return;
+      var lastHour = -1;
+      for (var hour = 0; hour < loaded.hourlyInput.length; hour++) {
+        if (loaded.hourlyInput[hour] > 0 || loaded.hourlyWait[hour] > 0) {
+          lastHour = hour;
+        }
+      }
+      if (lastHour < 0) return;
+      final now = DateTime.now();
+      final moment = DateTime(now.year, now.month, now.day, lastHour, 59, 59);
+      if (newestMtime.isBefore(moment)) {
+        Logger.warn(
+          'recorder',
+          '最新日文件 mtime 早于最后累计时刻 ${newest.path} '
+          'mtime=$newestMtime 累计时刻=$moment',
+        );
+      }
+    } catch (error) {
+      Logger.warn('recorder', '检查最新日文件 mtime 失败 $error');
+    }
+  }
+
+  /// 按修改时间清理过期日志；任何失败只记 WARN。
+  Future<void> _pruneLogsByMtime(RecordStore store) async {
+    try {
+      final removed = await store.pruneLogsByMtime(
+        kLogCleanupDays,
+        kLogCleanupMaxFiles,
+      );
+      if (removed > 0) Logger.info('prune', '按修改时间清理日志 $removed 个');
+    } catch (error) {
+      Logger.warn('prune', '按修改时间清理日志失败 $error');
+    }
   }
 
   /// 启动时只创建空目录并扫描已有图片，不内置任何素材。
@@ -193,6 +260,10 @@ class Recorder extends ChangeNotifier {
       const Duration(milliseconds: kSaveIntervalMs),
       (_) => unawaited(_flush()),
     );
+    _snapshotTimer ??= Timer.periodic(
+      const Duration(milliseconds: kSnapshotCheckMs),
+      (_) => _checkSnapshot(),
+    );
     // 先采一次，界面不用等满一秒。
     _tick();
   }
@@ -204,7 +275,21 @@ class Recorder extends ChangeNotifier {
     _timer = null;
     _saveTimer?.cancel();
     _saveTimer = null;
+    _snapshotTimer?.cancel();
+    _snapshotTimer = null;
   }
+
+  /// 每 5 分钟检查一次：距上次落盘的输入增量超过阈值就立即落盘。
+  void _checkSnapshot() {
+    if (_closed || store == null) return;
+    if (_today.inputMillis - _inputMillisAtLastFlush <= kSnapshotInputDeltaMs) {
+      return;
+    }
+    unawaited(_flush());
+  }
+
+  /// 关窗到托盘等场景的立即落盘；并发由 [_flush] 自己收敛。
+  Future<void> flushNow() => _flush();
 
   /// 把脏数据写下去。并发调用只会有一个真正在写。
   Future<void> _flush() async {
@@ -226,6 +311,7 @@ class Recorder extends ChangeNotifier {
     try {
       await store.save(_today);
       _dirty = false;
+      _inputMillisAtLastFlush = _today.inputMillis;
       if (_saveFailures != 0) {
         _saveFailures = 0;
         _saveFailed = false;
@@ -405,6 +491,122 @@ class Recorder extends ChangeNotifier {
     _applyConfig(_detector.config.copyWith(lang: value));
   }
 
+  // --- 彩蛋计数与标记 -----------------------------------------------------
+  void incrementLaunchCount() =>
+      _applyConfig(_detector.config.copyWith(
+        launchCount: _detector.config.launchCount + 1,
+      ));
+
+  void incrementSettingsOpenCount() =>
+      _applyConfig(_detector.config.copyWith(
+        settingsOpenCount: _detector.config.settingsOpenCount + 1,
+      ));
+
+  void incrementTipsShownCount() =>
+      _applyConfig(_detector.config.copyWith(
+        tipsShownCount: _detector.config.tipsShownCount + 1,
+      ));
+
+  void markSelfViewShown() =>
+      _applyConfig(_detector.config.copyWith(eggSelfViewShown: true));
+
+  void markAuthorNoteShown() =>
+      _applyConfig(_detector.config.copyWith(eggAuthorNoteShown: true));
+
+  void setInstallAt(String date) {
+    if (_detector.config.installAt.isNotEmpty) return;
+    _applyConfig(_detector.config.copyWith(installAt: date));
+  }
+
+  void addMilestone(String value) {
+    final hit = _detector.config.milestonesHit;
+    if (hit.contains(value)) return;
+    _applyConfig(
+      _detector.config.copyWith(milestonesHit: <String>[...hit, value]),
+    );
+  }
+
+  void markEggFound(String id) {
+    final found = _detector.config.eggFound;
+    if (found.contains(id)) return;
+    _applyConfig(_detector.config.copyWith(eggFound: <String>[...found, id]));
+  }
+
+  void markEggRevealed(List<String> ids) {
+    final revealed = _detector.config.eggRevealed;
+    final next = <String>{...revealed, ...ids}.toList()..sort();
+    if (next.length == revealed.length) return;
+    _applyConfig(_detector.config.copyWith(eggRevealed: next));
+  }
+
+  void resetEggRecords() => _applyConfig(
+        _detector.config.copyWith(
+          eggFound: const <String>[],
+          eggRevealed: const <String>[],
+          eggNightOwlSeen: false,
+        ),
+      );
+
+  void markNightOwlSeen() {
+    if (_detector.config.eggNightOwlSeen) return;
+    _applyConfig(_detector.config.copyWith(eggNightOwlSeen: true));
+  }
+
+  void setRestRemindEnabled(bool value) =>
+      _applyConfig(_detector.config.copyWith(restRemindEnabled: value));
+
+  void setRestRemindMinutes(int value) => _applyConfig(
+        _detector.config.copyWith(restRemindMinutes: value.clamp(20, 120)),
+      );
+
+  void setPomodoroEnabled(bool value) =>
+      _applyConfig(_detector.config.copyWith(pomodoroEnabled: value));
+
+  void setPomodoroMinutes(int value) => _applyConfig(
+        _detector.config.copyWith(pomodoroMinutes: value.clamp(10, 60)),
+      );
+
+  void setDailyGoalMinutes(int value) => _applyConfig(
+        _detector.config.copyWith(dailyGoalMinutes: value.clamp(30, 600)),
+      );
+
+  void setAppAlias(String appKey, String name) {
+    final aliases = Map<String, String>.of(_detector.config.appAliases);
+    if (name.trim().isEmpty) {
+      aliases.remove(appKey);
+    } else {
+      aliases[appKey] = name.trim();
+    }
+    _applyConfig(_detector.config.copyWith(appAliases: aliases));
+  }
+
+  /// 复用采样 tick：输入累加，离开清零；到点发一次提醒并清零。
+  void _updateRestAndPomodoro(TickCategory category, AppConfig config) {
+    if (category == TickCategory.none) {
+      _continuousTypingSeconds = 0;
+      return;
+    }
+    if (_pomodoroRestSeconds > 0) {
+      _pomodoroRestSeconds--;
+      return;
+    }
+    if (category != TickCategory.input) return;
+    _continuousTypingSeconds++;
+    _pomodoroFocusSeconds++;
+    if (config.restRemindEnabled &&
+        _continuousTypingSeconds >= config.restRemindMinutes * 60) {
+      _continuousTypingSeconds = 0;
+      onReminder?.call('rest:${config.restRemindMinutes}');
+    }
+    if (config.pomodoroEnabled &&
+        _pomodoroFocusSeconds >= config.pomodoroMinutes * 60) {
+      _pomodoroSegment++;
+      _pomodoroFocusSeconds = 0;
+      _pomodoroRestSeconds = 5 * 60;
+      onReminder?.call('pomodoro:$_pomodoroSegment');
+    }
+  }
+
   /// 切换主题，立即落盘。
   void setThemeMode(AppThemeMode mode) {
     if (mode == _detector.config.themeMode) return;
@@ -456,6 +658,23 @@ class Recorder extends ChangeNotifier {
   }
 
   /// 导出最近 90 天的日记录到 CSV，返回文件完整路径；没有 store 时返回 null。
+  /// 上一整周（周一至周日）的聚合，用于周报对比。
+  Future<RecordRange> loadPreviousWeek() async {
+    final now = DateTime.now();
+    final monday = now.subtract(Duration(days: now.weekday - 1));
+    final store = this.store;
+    if (store == null) {
+      return RecordRange(
+        total: DailyRecord.empty(),
+        days: const <DailyRecord>[],
+      );
+    }
+    return store.loadRange(
+      monday.subtract(const Duration(days: 7)),
+      monday.subtract(const Duration(days: 1)),
+    );
+  }
+
   Future<String?> exportCsv() async {
     final store = this.store;
     if (store == null) return null;
@@ -564,13 +783,16 @@ class Recorder extends ChangeNotifier {
       if (_dirty && store != null) unawaited(_flush());
       _today = DailyRecord.empty(now);
       _dirty = false;
+      _inputMillisAtLastFlush = 0;
     }
 
     // a. 结算上一 tick：固定 1000ms，只进一个桶。
     if (_prevTickable && _prevAppKey != null) {
+      final tickCategory =
+          _pomodoroRestSeconds > 0 ? TickCategory.none : _prevCategory;
       _accumulate(
         _prevAppKey!,
-        _prevCategory,
+        tickCategory,
         kSampleIntervalMs,
         _prevProcessName ?? '',
         _prevDisplayName,
@@ -685,6 +907,8 @@ class Recorder extends ChangeNotifier {
       windowTitle: titleForBinding,
       excludedAppKeys: config.excludelist,
     );
+
+    _updateRestAndPomodoro(category, config);
 
     _logTick(
       now.millisecondsSinceEpoch,

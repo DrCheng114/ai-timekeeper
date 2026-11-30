@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
-
 import '../models.dart';
 import 'win32_ffi.dart';
 
@@ -318,15 +316,6 @@ class SingleInstance {
     }
   }
 
-  static Future<Directory> _supportDirectory() async {
-    try {
-      return await getApplicationSupportDirectory();
-    } catch (_) {
-      // A fallback keeps a first launch usable if the platform directory
-      // lookup fails; two instances still share this path.
-      return Directory(
-        '${Directory.systemTemp.path}${Platform.pathSeparator}ai_timekeeper',
-      );
-    }
-  }
+  /// 锁与唤醒端口文件都在全局 dataRoot，便携模式自动落到 `<exe目录>\data`。
+  static Future<Directory> _supportDirectory() async => AppPaths.dataRoot;
 }

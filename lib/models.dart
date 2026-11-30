@@ -8,15 +8,64 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'i18n.dart';
-
 // ---------------------------------------------------------------------------
 // 应用信息
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '1.6.1';
+const String kAppVersion = '2.2';
 const String kAppAuthor = 'DrCheng114';
+
+/// 全局数据根目录单例。
+///
+/// main 在最早处调用一次 [AppPaths.initialize]，其余模块一律只读 [dataRoot]，
+/// 不得各自拼接。便携模式由 exe 同级的 portable.txt 决定：数据落在 `<exe目录>\data`，
+/// 且不写注册表自启；非便携模式固定在 %APPDATA%\DrCheng114\ai_timekeeper。
+class AppPaths {
+  AppPaths._();
+
+  static Directory? _root;
+  static bool _portable = false;
+
+  /// 只在启动早期调用一次；重复调用返回同一结果。
+  static Future<Directory> initialize() async {
+    final root = _root;
+    if (root != null) return root;
+
+    final exeDir = File(Platform.resolvedExecutable).parent;
+    var portable = false;
+    try {
+      portable = await File(
+        '${exeDir.path}${Platform.pathSeparator}portable.txt',
+      ).exists();
+    } catch (_) {
+      // 标记读不到就按非便携处理，不阻断启动。
+    }
+    _portable = portable;
+
+    late final Directory resolved;
+    if (portable) {
+      resolved = Directory('${exeDir.path}${Platform.pathSeparator}data');
+    } else {
+      final appData = Platform.environment['APPDATA'];
+      final base = (appData == null || appData.isEmpty)
+          ? Directory.systemTemp.path
+          : appData;
+      resolved = Directory(
+        '$base${Platform.pathSeparator}DrCheng114'
+        '${Platform.pathSeparator}ai_timekeeper',
+      );
+    }
+    _root = resolved;
+    return resolved;
+  }
+
+  /// 启动前兜底；正常路径下 main 已先调用 [initialize]。
+  static Directory get dataRoot =>
+      _root ?? Directory(Directory.systemTemp.path);
+
+  static bool get isPortable => _portable;
+}
 
 /// 24 个小时桶的空值，供 DailyRecord 默认使用。
 const List<int> kEmptyHours = <int>[
@@ -64,6 +113,14 @@ const int kPointerActivityPx = 30;
 
 /// 有改动时，最多这么久落盘一次。
 const int kSaveIntervalMs = 15000;
+
+/// 自动快照：每 5 分钟检查一次，距上次落盘的输入增量超过 60 秒就立即落盘。
+const int kSnapshotCheckMs = 5 * 60 * 1000;
+const int kSnapshotInputDeltaMs = 60 * 1000;
+
+/// 启动日志清理：删除 mtime 早于 30 天的 app-*.log，单次最多 20 个。
+const int kLogCleanupDays = 30;
+const int kLogCleanupMaxFiles = 20;
 
 /// 打字判定阈值可调区间（毫秒）。
 const int kTypingMinMs = 500;
@@ -260,7 +317,12 @@ class Logger {
 
       final file = _fileFor(dir, day);
       final payload = '$line\n';
-      file.writeAsStringSync(payload, mode: FileMode.append, flush: true);
+      file.writeAsStringSync(
+        payload,
+        mode: FileMode.append,
+        flush: true,
+        encoding: utf8,
+      );
       _bytes += utf8.encode(payload).length;
 
       if (_bytes >= kLogMaxBytes) {
@@ -269,6 +331,7 @@ class Logger {
           '${_stamp()} WARN logger 本日日志超限，后续不再记录\n',
           mode: FileMode.append,
           flush: true,
+          encoding: utf8,
         );
       }
     } catch (error, stackTrace) {
@@ -390,6 +453,62 @@ const Map<String, Map<String, String>> kTitleDisplayNames =
 /// 内置名单的产品名，按声明顺序拼成一行，给界面说明文字用。
 String get kBuiltInAppNames =>
     kBuiltInAiApps.values.map((app) => app.displayName).join('、');
+
+const Map<String, String> _builtInAppNamesZhTW = <String, String>{
+  'doubao': '豆包',
+  'kimi': 'Kimi',
+  'qwenwork': '通義千問',
+  'ernie': '文心一言',
+  'yuanbao': '騰訊元寶',
+  'chatglm': '智譜清言',
+  'metaso': '秘塔',
+  'yuewen': '躍問',
+  'hailuo': '海螺',
+  'cherry studio': 'Cherry Studio',
+  'chatbox': 'Chatbox',
+  'lm studio': 'LM Studio',
+  'ollama': 'Ollama',
+  'dsh': 'DeepSeek Harness',
+};
+
+const Map<String, String> _builtInAppNamesEn = <String, String>{
+  'doubao': 'Doubao',
+  'kimi': 'Kimi',
+  'qwenwork': 'Tongyi Qianwen',
+  'ernie': 'Ernie Bot',
+  'yuanbao': 'Tencent Yuanbao',
+  'chatglm': 'Zhipu Qingyan',
+  'metaso': 'Mita',
+  'yuewen': 'Yuewen',
+  'hailuo': 'Hailuo',
+  'cherry studio': 'Cherry Studio',
+  'chatbox': 'Chatbox',
+  'lm studio': 'LM Studio',
+  'ollama': 'Ollama',
+  'dsh': 'DeepSeek Harness',
+};
+
+/// 按界面语言返回内置名单的产品名，顺序与 [kBuiltInAiApps] 一致。
+String builtInAppNamesFor(String lang) {
+  final names = switch (lang) {
+    'en' => _builtInAppNamesEn,
+    'zhTW' => _builtInAppNamesZhTW,
+    _ => <String, String>{},
+  };
+  return kBuiltInAiApps.entries
+      .map((entry) => names[entry.key] ?? entry.value.displayName)
+      .join(lang == 'en' ? ', ' : '、');
+}
+
+/// 单个内置应用按界面语言返回的产品名；未知 appKey 原样返回。
+String builtInAppNameFor(String appKey, String lang) {
+  final names = switch (lang) {
+    'en' => _builtInAppNamesEn,
+    'zhTW' => _builtInAppNamesZhTW,
+    _ => <String, String>{},
+  };
+  return names[appKey] ?? kBuiltInAiApps[appKey]?.displayName ?? appKey;
+}
 
 // ---------------------------------------------------------------------------
 // 状态
@@ -887,6 +1006,22 @@ class AppConfig {
     this.hideTrayIcon = false,
     this.tipRotationSec = kTipRotationDefaultSec,
     this.lang = 'zhCN',
+    this.eggSelfViewShown = false,
+    this.launchCount = 0,
+    this.settingsOpenCount = 0,
+    this.tipsShownCount = 0,
+    this.installAt = '',
+    this.eggAuthorNoteShown = false,
+    this.milestonesHit = const <String>[],
+    this.eggFound = const <String>[],
+    this.eggRevealed = const <String>[],
+    this.eggNightOwlSeen = false,
+    this.restRemindEnabled = true,
+    this.restRemindMinutes = 50,
+    this.pomodoroEnabled = false,
+    this.pomodoroMinutes = 25,
+    this.appAliases = const <String, String>{},
+    this.dailyGoalMinutes = 120,
   });
 
   /// 缺字段的老配置按默认值补齐；越界值夹到合法区间。
@@ -919,6 +1054,27 @@ class AppConfig {
         kTipRotationMaxSec,
       ),
       lang: _normalizeLang(json['lang']),
+      eggSelfViewShown: json['eggSelfViewShown'] == true,
+      launchCount: _clampInt(json['launchCount'], 0, 0, 1 << 30),
+      settingsOpenCount: _clampInt(json['settingsOpenCount'], 0, 0, 1 << 30),
+      tipsShownCount: _clampInt(json['tipsShownCount'], 0, 0, 1 << 30),
+      installAt: _stringValue(json['installAt']),
+      eggAuthorNoteShown: json['eggAuthorNoteShown'] == true,
+      milestonesHit: (json['milestonesHit'] is List)
+          ? (json['milestonesHit'] as List)
+              .map((item) => item.toString())
+              .where((item) => const <String>['100', '500', '1000'].contains(item))
+              .toList(growable: false)
+          : const <String>[],
+      eggFound: _eggIdList(json['eggFound']),
+      eggRevealed: _eggIdList(json['eggRevealed']),
+      eggNightOwlSeen: json['eggNightOwlSeen'] == true,
+      restRemindEnabled: json['restRemindEnabled'] != false,
+      restRemindMinutes: _clampInt(json['restRemindMinutes'], 50, 20, 120),
+      pomodoroEnabled: json['pomodoroEnabled'] == true,
+      pomodoroMinutes: _clampInt(json['pomodoroMinutes'], 25, 10, 60),
+      appAliases: _aliasMap(json['appAliases']),
+      dailyGoalMinutes: _clampInt(json['dailyGoalMinutes'], 120, 30, 600),
     );
   }
 
@@ -959,6 +1115,30 @@ class AppConfig {
   /// 界面语言，合法值 zhCN / zhTW / en；缺字段或非法值回落 zhCN。
   final String lang;
 
+  /// 彩蛋状态与统计计数。
+  final bool eggSelfViewShown;
+  final int launchCount;
+  final int settingsOpenCount;
+  final int tipsShownCount;
+  final String installAt;
+  final bool eggAuthorNoteShown;
+  final List<String> milestonesHit;
+  final List<String> eggFound;
+  final List<String> eggRevealed;
+  final bool eggNightOwlSeen;
+
+  /// 休息提醒与番茄钟。
+  final bool restRemindEnabled;
+  final int restRemindMinutes;
+  final bool pomodoroEnabled;
+  final int pomodoroMinutes;
+
+  /// appKey -> 自定义显示名；空串回到默认名。
+  final Map<String, String> appAliases;
+
+  /// 日均输入目标（分钟），30~600，默认 120。
+  final int dailyGoalMinutes;
+
   /// 最终判定，优先级固定：排除 > 允许（自定义 + 内置）。
   bool isTracked(String appKey) {
     if (isExcluded(appKey)) return false;
@@ -997,6 +1177,22 @@ class AppConfig {
     bool? hideTrayIcon,
     int? tipRotationSec,
     String? lang,
+    bool? eggSelfViewShown,
+    int? launchCount,
+    int? settingsOpenCount,
+    int? tipsShownCount,
+    String? installAt,
+    bool? eggAuthorNoteShown,
+    List<String>? milestonesHit,
+    List<String>? eggFound,
+    List<String>? eggRevealed,
+    bool? eggNightOwlSeen,
+    bool? restRemindEnabled,
+    int? restRemindMinutes,
+    bool? pomodoroEnabled,
+    int? pomodoroMinutes,
+    Map<String, String>? appAliases,
+    int? dailyGoalMinutes,
   }) {
     return AppConfig(
       allowlist: allowlist ?? this.allowlist,
@@ -1012,6 +1208,22 @@ class AppConfig {
       hideTrayIcon: hideTrayIcon ?? this.hideTrayIcon,
       tipRotationSec: tipRotationSec ?? this.tipRotationSec,
       lang: _normalizeLang(lang ?? this.lang),
+      eggSelfViewShown: eggSelfViewShown ?? this.eggSelfViewShown,
+      launchCount: launchCount ?? this.launchCount,
+      settingsOpenCount: settingsOpenCount ?? this.settingsOpenCount,
+      tipsShownCount: tipsShownCount ?? this.tipsShownCount,
+      installAt: installAt ?? this.installAt,
+      eggAuthorNoteShown: eggAuthorNoteShown ?? this.eggAuthorNoteShown,
+      milestonesHit: milestonesHit ?? this.milestonesHit,
+      eggFound: eggFound ?? this.eggFound,
+      eggRevealed: eggRevealed ?? this.eggRevealed,
+      eggNightOwlSeen: eggNightOwlSeen ?? this.eggNightOwlSeen,
+      restRemindEnabled: restRemindEnabled ?? this.restRemindEnabled,
+      restRemindMinutes: restRemindMinutes ?? this.restRemindMinutes,
+      pomodoroEnabled: pomodoroEnabled ?? this.pomodoroEnabled,
+      pomodoroMinutes: pomodoroMinutes ?? this.pomodoroMinutes,
+      appAliases: appAliases ?? this.appAliases,
+      dailyGoalMinutes: dailyGoalMinutes ?? this.dailyGoalMinutes,
     );
   }
 
@@ -1065,6 +1277,22 @@ class AppConfig {
     'hideTrayIcon': hideTrayIcon,
     'tipRotationSec': tipRotationSec,
     'lang': lang,
+    'eggSelfViewShown': eggSelfViewShown,
+    'launchCount': launchCount,
+    'settingsOpenCount': settingsOpenCount,
+    'tipsShownCount': tipsShownCount,
+    'installAt': installAt,
+    'eggAuthorNoteShown': eggAuthorNoteShown,
+    'milestonesHit': milestonesHit.toList(growable: false),
+    'eggFound': eggFound.toList(growable: false),
+    'eggRevealed': eggRevealed.toList(growable: false),
+    'eggNightOwlSeen': eggNightOwlSeen,
+    'restRemindEnabled': restRemindEnabled,
+    'restRemindMinutes': restRemindMinutes,
+    'pomodoroEnabled': pomodoroEnabled,
+    'pomodoroMinutes': pomodoroMinutes,
+    'appAliases': appAliases,
+    'dailyGoalMinutes': dailyGoalMinutes,
   };
 }
 
@@ -1258,6 +1486,26 @@ List<int> _hourArray(Object? value) {
 
 String _stringValue(Object? value, [String fallback = '']) {
   return value is String ? value : fallback;
+}
+
+/// appKey -> 自定义显示名。
+Map<String, String> _aliasMap(Object? value) {
+  final map = _stringKeyedMap(value);
+  return map.map(
+    (key, item) => MapEntry<String, String>(key, item is String ? item : ''),
+  );
+}
+
+/// 彩蛋编号只接受 1~7 的字符串形式。
+List<String> _eggIdList(Object? value) {
+  if (value is! List) return const <String>[];
+  return value
+      .map((item) => item.toString())
+      .where((item) {
+        final id = int.tryParse(item);
+        return id != null && id >= 1 && id <= 7;
+      })
+      .toList(growable: false);
 }
 
 /// lang 只接受三个合法值，其余一律回落 zhCN。
