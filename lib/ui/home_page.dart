@@ -191,6 +191,9 @@ class _HomePageState extends State<HomePage> {
   double? _typingDraft;
   double? _awayDraft;
   int? _tipRotationDraft;
+  int? _restDraft;
+  int? _pomodoroDraft;
+  int? _goalDraft;
   late bool _guideOpen;
   late String _uninstallerPath;
   late bool _uninstallerAvailable;
@@ -206,7 +209,10 @@ class _HomePageState extends State<HomePage> {
   List<String> _tipCandidates = const <String>[];
   String? _tipCandidateKey;
   String _currentTip = '';
-  bool _settingsCounted = false;
+
+  /// 周/月视图的兜底刷新节流：数据来自磁盘，运行时不会自动跟着 tick 变化。
+  DateTime? _lastRangeRefresh;
+  int _loadToken = 0;
 
   // 年度热力图数据只在初始化时聚合一次，切换周期不重建。
   Map<String, int> _annualInput = const <String, int>{};
@@ -223,6 +229,7 @@ class _HomePageState extends State<HomePage> {
     _uninstallerAvailable = File(_uninstallerPath).existsSync();
     widget.bannerTrigger.addListener(_onBannerTriggered);
     _installReminderHandler();
+    widget.recorder.incrementSettingsOpenCount();
     // 启动先取一条，避免切到英文后卡片正文留空。
     _tipCandidates = _buildTipCandidates(
       widget.recorder.snapshot.today,
@@ -238,7 +245,7 @@ class _HomePageState extends State<HomePage> {
     _reload();
     unawaited(_loadAnnual());
     final hour = DateTime.now().hour;
-    if ((hour >= 23 || hour <= 3) &&
+    if ((hour >= 23 || hour <= 4) &&
         !widget.recorder.config.eggNightOwlSeen) {
       widget.recorder.markNightOwlSeen();
       widget.recorder.markEggFound('3');
@@ -248,6 +255,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.bannerTrigger.removeListener(_onBannerTriggered);
+    widget.recorder.onReminder = null;
     _bannerTimer?.cancel();
     _tipsTimer?.cancel();
     super.dispose();
@@ -288,7 +296,9 @@ class _HomePageState extends State<HomePage> {
   /// 输入时长跨过里程碑时，用一轮贴士展示纪念文字并落盘去重。
   void _checkMilestones() {
     final config = widget.recorder.config;
-    final hours = widget.recorder.snapshot.today.inputMillis ~/ 3600000;
+    // 里程碑是「累计输入时长」，必须用年度累计值；用今日时长最多 24 小时，
+    // 永远到不了 100/500/1000 小时，导致纪念贴士和彩蛋 4 成为死代码。
+    final hours = _lastTotalHours;
     final s = Strings.fromId(config.lang);
     for (final value in const <String>['100', '500', '1000']) {
       if (hours < int.parse(value)) continue;
@@ -346,12 +356,13 @@ class _HomePageState extends State<HomePage> {
   /// 休息/番茄钟提醒：优先系统通知，失败才降级为贴士卡片显示一轮。
   void _installReminderHandler() {
     widget.recorder.onReminder = (message) async {
-      final s = Strings.of(context);
+      // 不依赖 BuildContext：回调可能在页面销毁后触发，语言直接读当时的配置。
+      final s = Strings.fromId(widget.recorder.config.lang);
       final parts = message.split(':');
       final text = parts.first == 'rest'
           ? s.restBubble(int.tryParse(parts.last) ?? 0)
           : s.pomodoroBubble(int.tryParse(parts.last) ?? 0);
-      final sent = await NotificationService.show(kAppName, text);
+      final sent = await NotificationService.show(s.windowTitle, text);
       if (!sent && mounted) setState(() => _currentTip = text);
     };
   }
@@ -392,7 +403,7 @@ class _HomePageState extends State<HomePage> {
     if (root == null) return;
     final range = await widget.recorder.loadRange(_range);
     final path = await ExportService.exportCsv(root, range.days);
-    unawaited(Process.start('explorer.exe', <String>['/select,$path']));
+    unawaited(Process.start('explorer.exe', <String>['/select,"$path"']));
   }
 
   Future<void> _copyWeekly() async {
@@ -408,8 +419,14 @@ class _HomePageState extends State<HomePage> {
   Future<void> _backup() async {
     final root = _dataRoot;
     if (root == null) return;
-    final path = await BackupService.backup(root);
-    unawaited(Process.start('explorer.exe', <String>['/select,$path']));
+    final s = Strings.of(context);
+    try {
+      final path = await BackupService.backup(root);
+      unawaited(Process.start('explorer.exe', <String>['/select,"$path"']));
+    } catch (error, stackTrace) {
+      Logger.error('backup', '备份失败', error, stackTrace);
+      if (mounted) _showSnack(context, s.backupFailed);
+    }
   }
 
   void _restore() {
@@ -459,10 +476,26 @@ class _HomePageState extends State<HomePage> {
               }
               final root = _dataRoot;
               if (root == null) return;
+              // 恢复期间暂停采样并先落盘，恢复完成后从磁盘重载当天数据，
+              // 否则内存里的旧记录会在下一次自动保存时把恢复的内容覆盖掉。
+              final wasPaused = widget.recorder.isPaused;
+              widget.recorder.setPaused(true);
+              await widget.recorder.flushNow();
               final done = await BackupService.restore(root, path);
-              if (done && dialogContext.mounted) {
-                Navigator.of(dialogContext).pop();
-                _showSnack(dialogContext, s.restoreRestart);
+              if (done) {
+                await widget.recorder.reloadToday();
+                widget.recorder.setPaused(wasPaused);
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+                if (mounted) {
+                  _showSnack(context, s.restoreRestart);
+                  unawaited(_reload());
+                  unawaited(_loadAnnual());
+                }
+              } else {
+                widget.recorder.setPaused(wasPaused);
+                if (mounted) _showSnack(context, s.restoreFailed);
               }
             },
             child: Text(s.restoreData),
@@ -1073,7 +1106,13 @@ class _HomePageState extends State<HomePage> {
       await cmd.writeAsString(script, flush: true);
       // 3) 隐藏启动 cmd，4) 本进程立即退出；base 仅用于日志，不参与删除。
       Logger.info('uninstall', '启动卸载脚本 ${cmd.path} dir=$base');
-      Win32Ffi.shellExecuteOpen(cmd.path);
+      final launched = Win32Ffi.shellExecuteOpen(cmd.path);
+      if (!launched) {
+        Logger.error('uninstall', 'shellExecute 拒绝执行卸载脚本 ${cmd.path}');
+        if (!mounted) return;
+        _showSnack(context, s.uninstallLaunchFailed.replaceAll(r'$base', base));
+        return;
+      }
     } catch (error, stackTrace) {
       Logger.error('uninstall', '启动卸载脚本失败', error, stackTrace);
       if (!mounted) return;
@@ -1180,9 +1219,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _reload() async {
+    final token = ++_loadToken;
+    final range = _range;
     setState(() => _loading = true);
-    final data = await widget.recorder.loadRange(_range);
-    if (!mounted) return;
+    final data = await widget.recorder.loadRange(range);
+    // 快速切换范围时只接受最后一次请求的结果。
+    if (!mounted || token != _loadToken || range != _range) return;
     setState(() {
       _rangeData = data;
       _loading = false;
@@ -1191,6 +1233,7 @@ class _HomePageState extends State<HomePage> {
 
   void _selectRange(StatsRange range) {
     if (range == _range) return;
+    _lastRangeRefresh = DateTime.now();
     setState(() => _range = range);
     _reload();
   }
@@ -1237,13 +1280,23 @@ class _HomePageState extends State<HomePage> {
           final awayValue = _awayDraft ?? (config.awayThresholdMs / 1000);
           final status = isPaused ? TrackingStatus.paused : snapshot.status;
 
-          // 候选池只在跨过 10 分钟门槛的应用集合变化时重建；build 不碰贴士文字。
+          // 候选池在数据派生条件变化时重建；build 不碰贴士文字。
+          // 签名必须覆盖 _buildTipCandidates 用到的全部条件，否则
+          // waitHeavy / longUse 两类贴士无法在条件跨阈值时加入或移除。
           final crossingApps = snapshot.today.apps.values
               .where((app) => app.totalMillis >= 10 * 60 * 1000)
               .map((app) => app.appKey)
               .toList()
             ..sort();
-          final tipSignature = '${config.lang}|${crossingApps.join(',')}';
+          final todayRecord = snapshot.today;
+          final waitHeavy =
+              todayRecord.inputMillis > 0 &&
+              todayRecord.waitMillis / todayRecord.inputMillis > 1.5;
+          final hasLongUseApp = todayRecord.apps.values.any(
+            (app) => app.totalMillis > 60 * 60 * 1000,
+          );
+          final tipSignature =
+              '${config.lang}|${crossingApps.join(',')}|$waitHeavy|$hasLongUseApp';
           if (tipSignature != _tipCandidateKey) {
             _tipCandidateKey = tipSignature;
             _tipCandidates = _buildTipCandidates(snapshot.today, config.lang);
@@ -1251,6 +1304,21 @@ class _HomePageState extends State<HomePage> {
             _currentTip = picked.isEmpty
                 ? genericTipsFor(config.lang).first
                 : picked;
+          }
+
+          // 周/月数据来自磁盘，停在页面上不会跟着采样自动刷新；每 10 秒兜底重载一次。
+          if (_range != StatsRange.today) {
+            final now = DateTime.now();
+            final last = _lastRangeRefresh;
+            if (!_loading &&
+                (last == null || now.difference(last).inSeconds >= 10)) {
+              _lastRangeRefresh = now;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _range != StatsRange.today) {
+                  unawaited(_reload());
+                }
+              });
+            }
           }
 
           return Column(
@@ -1344,7 +1412,11 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 12),
                       _DistributionCard(range: _range, days: days),
                       const SizedBox(height: 12),
-                      _AppUsageCard(record: total),
+                      _AppUsageCard(
+                        record: total,
+                        lang: config.lang,
+                        aliases: config.appAliases,
+                      ),
                       const SizedBox(height: 12),
                       _SettingsCard(
                         target: snapshot.target,
@@ -1414,22 +1486,31 @@ class _HomePageState extends State<HomePage> {
                         onRestore: _restore,
                         onAliases: _showAliases,
                         restRemindEnabled: config.restRemindEnabled,
-                        restRemindMinutes: config.restRemindMinutes,
+                        restRemindMinutes:
+                            _restDraft ?? config.restRemindMinutes,
                         pomodoroEnabled: config.pomodoroEnabled,
-                        pomodoroMinutes: config.pomodoroMinutes,
+                        pomodoroMinutes:
+                            _pomodoroDraft ?? config.pomodoroMinutes,
                         onRestToggle: widget.recorder.setRestRemindEnabled,
-                        onRestMinutes: (value) =>
-                            widget.recorder.setRestRemindMinutes(value),
+                        onRestChanged: (value) =>
+                            setState(() => _restDraft = value.round()),
+                        onRestMinutes: (value) {
+                          widget.recorder.setRestRemindMinutes(value);
+                          setState(() => _restDraft = null);
+                        },
                         onPomodoroToggle: widget.recorder.setPomodoroEnabled,
-                        onPomodoroMinutes: (value) =>
-                            widget.recorder.setPomodoroMinutes(value),
-                        dailyGoalMinutes: config.dailyGoalMinutes,
-                        onGoalMinutes: (value) =>
-                            widget.recorder.setDailyGoalMinutes(value),
-                        onSettingsOpened: () {
-                          if (_settingsCounted) return;
-                          _settingsCounted = true;
-                          widget.recorder.incrementSettingsOpenCount();
+                        onPomodoroChanged: (value) =>
+                            setState(() => _pomodoroDraft = value.round()),
+                        onPomodoroMinutes: (value) {
+                          widget.recorder.setPomodoroMinutes(value);
+                          setState(() => _pomodoroDraft = null);
+                        },
+                        dailyGoalMinutes: _goalDraft ?? config.dailyGoalMinutes,
+                        onGoalChanged: (value) =>
+                            setState(() => _goalDraft = value.round()),
+                        onGoalMinutes: (value) {
+                          widget.recorder.setDailyGoalMinutes(value);
+                          setState(() => _goalDraft = null);
                         },
                       ),
                       const SizedBox(height: 12),
@@ -2335,7 +2416,7 @@ class _MetricTile extends StatelessWidget {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              formatDuration(millis),
+              Strings.of(context).duration(millis),
               maxLines: 1,
               softWrap: false,
               style: TextStyle(
@@ -2544,9 +2625,15 @@ class _LegendDot extends StatelessWidget {
     );
   }
 }class _AppUsageCard extends StatelessWidget {
-  const _AppUsageCard({required this.record});
+  const _AppUsageCard({
+    required this.record,
+    required this.lang,
+    required this.aliases,
+  });
 
   final DailyRecord record;
+  final String lang;
+  final Map<String, String> aliases;
 
   @override
   Widget build(BuildContext context) {
@@ -2558,7 +2645,7 @@ class _LegendDot extends StatelessWidget {
     return _SectionCard(
       title: s.appListTitle,
       trailing: Text(
-        '${sorted.length} 个',
+        s.appCount(sorted.length),
         style: TextStyle(fontSize: 11, color: p.muted),
       ),
       child: sorted.isEmpty
@@ -2581,6 +2668,8 @@ class _LegendDot extends StatelessWidget {
                     usage: sorted[index],
                     overallTotalMillis: total,
                     colorIndex: index,
+                    lang: lang,
+                    aliases: aliases,
                   ),
                 ],
               ],
@@ -2594,15 +2683,26 @@ class _AppUsageRow extends StatelessWidget {
     required this.usage,
     required this.overallTotalMillis,
     required this.colorIndex,
+    required this.lang,
+    required this.aliases,
   });
 
   final AppUsage usage;
   final int overallTotalMillis;
   final int colorIndex;
+  final String lang;
+  final Map<String, String> aliases;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = Strings.of(context);
+    final displayName = _displayAppName(
+      usage.appKey,
+      usage.displayName,
+      lang,
+      aliases,
+    );
     final share = overallTotalMillis == 0
         ? 0.0
         : usage.totalMillis / overallTotalMillis;
@@ -2613,14 +2713,14 @@ class _AppUsageRow extends StatelessWidget {
       children: <Widget>[
         Row(
           children: <Widget>[
-            _AppAvatar(name: usage.displayName, colorIndex: colorIndex),
+            _AppAvatar(name: displayName, colorIndex: colorIndex),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    usage.displayName,
+                    displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -2631,9 +2731,9 @@ class _AppUsageRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    Strings.of(context).appUsageLine(
-                      formatDuration(usage.inputMillis),
-                      formatDuration(usage.waitMillis),
+                    s.appUsageLine(
+                      s.duration(usage.inputMillis),
+                      s.duration(usage.waitMillis),
                     ),
                     style: TextStyle(fontSize: 11, color: p.muted),
                   ),
@@ -2645,7 +2745,7 @@ class _AppUsageRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
                 Text(
-                  formatDuration(usage.totalMillis),
+                  s.duration(usage.totalMillis),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -2669,6 +2769,18 @@ class _AppUsageRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 统计展示名：用户别名 > 内置应用按界面语言译名 > 记录里保存的名称。
+String _displayAppName(
+  String appKey,
+  String storedName,
+  String lang,
+  Map<String, String> aliases,
+) {
+  final alias = aliases[appKey]?.trim();
+  if (alias != null && alias.isNotEmpty) return alias;
+  return localizedDisplayName(appKey, storedName, lang);
 }
 
 Color _paletteColor(int index, AppPalette p) {
@@ -2871,7 +2983,6 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
     required this.onUninstall,
     required this.uninstallerAvailable,
     required this.onAuthorNote,
-    required this.onSettingsOpened,
     required this.onDataSovereignty,
     required this.onTimeline,
     required this.onEggPanel,
@@ -2885,10 +2996,13 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
     required this.pomodoroEnabled,
     required this.pomodoroMinutes,
     required this.onRestToggle,
+    required this.onRestChanged,
     required this.onRestMinutes,
     required this.onPomodoroToggle,
+    required this.onPomodoroChanged,
     required this.onPomodoroMinutes,
     required this.dailyGoalMinutes,
+    required this.onGoalChanged,
     required this.onGoalMinutes,
   });
 
@@ -2925,7 +3039,6 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final VoidCallback onUninstall;
   final bool uninstallerAvailable;
   final VoidCallback onAuthorNote;
-  final VoidCallback onSettingsOpened;
   final VoidCallback onDataSovereignty;
   final VoidCallback onTimeline;
   final VoidCallback onEggPanel;
@@ -2939,14 +3052,18 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final bool pomodoroEnabled;
   final int pomodoroMinutes;
   final ValueChanged<bool> onRestToggle;
+  final ValueChanged<double> onRestChanged;
   final ValueChanged<int> onRestMinutes;
   final ValueChanged<bool> onPomodoroToggle;
+  final ValueChanged<double> onPomodoroChanged;
   final ValueChanged<int> onPomodoroMinutes;
   final int dailyGoalMinutes;
+  final ValueChanged<double> onGoalChanged;
   final ValueChanged<int> onGoalMinutes;
 
   /// 列出可见顶层窗口，选中后填好表单，确认即写入一条绑定。
   Future<void> _openBindingDialog(BuildContext context) async {
+    final s = Strings.of(context);
     final windows = Win32Ffi.listVisibleWindows(excludePid: pid);
     VisibleWindow? selected;
     var type = WindowBindingType.exe;
@@ -2958,7 +3075,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
         context: context,
         builder: (context) => StatefulBuilder(
           builder: (context, setState) => AlertDialog(
-            title: Text('绑定窗口 · 共 ${windows.length} 个'),
+            title: Text(s.bindingDialogTitle(windows.length)),
             content: SizedBox(
               width: 440,
               child: SingleChildScrollView(
@@ -2967,9 +3084,9 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     if (windows.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Text('没有可绑定的可见窗口。'),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(s.bindingNoWindows),
                       )
                     else
                       for (final window in windows)
@@ -2977,7 +3094,9 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                           dense: true,
                           selected: identical(selected, window),
                           title: Text(
-                            window.exeBase.isEmpty ? '未知进程' : window.exeBase,
+                            window.exeBase.isEmpty
+                                ? s.bindingUnknownProcess
+                                : window.exeBase,
                             style: const TextStyle(fontSize: 12),
                           ),
                           subtitle: Text(
@@ -2996,7 +3115,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                           },
                         ),
                     const Divider(height: 12),
-                    Text('匹配方式', style: TextStyle(fontSize: 12, color: context.palette.muted)),
+                    Text(s.bindingMatchMode, style: TextStyle(fontSize: 12, color: context.palette.muted)),
                     RadioGroup<WindowBindingType>(
                       groupValue: type,
                       onChanged: (value) {
@@ -3015,7 +3134,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                               children: <Widget>[
                                 Radio<WindowBindingType>(value: option),
                                 Text(
-                                  option.label,
+                                  s.bindingTypeLabel(option.id),
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ],
@@ -3025,24 +3144,24 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                     ),
                     TextField(
                       controller: pattern,
-                      decoration: const InputDecoration(
-                        labelText: '匹配串（进程基名或标题关键字）',
+                      decoration: InputDecoration(
+                        labelText: s.bindingPatternLabel,
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: appKey,
-                      decoration: const InputDecoration(
-                        labelText: '应用标识 appKey',
+                      decoration: InputDecoration(
+                        labelText: s.bindingAppKeyLabel,
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: name,
-                      decoration: const InputDecoration(
-                        labelText: '显示名称',
+                      decoration: InputDecoration(
+                        labelText: s.bindingNameLabel,
                         isDense: true,
                       ),
                     ),
@@ -3053,7 +3172,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
             actions: <Widget>[
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('取消'),
+                child: Text(s.bindingCancel),
               ),
               TextButton(
                 onPressed: () {
@@ -3073,7 +3192,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                     ),
                   );
                 },
-                child: const Text('确认'),
+                child: Text(s.bindingConfirm),
               ),
             ],
           ),
@@ -3089,7 +3208,6 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => onSettingsOpened());
     final p = context.palette;
     final s = Strings.of(context);
     final current = target;
@@ -3214,7 +3332,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                   children: <Widget>[
                     Expanded(
                       child: Text(
-                        '${windowBindings[i].type.label} · ${windowBindings[i].pattern} → ${windowBindings[i].name}',
+                        '${s.bindingTypeLabel(windowBindings[i].type.id)} · ${windowBindings[i].pattern} → ${windowBindings[i].name}',
                         style: TextStyle(fontSize: 11, color: p.muted),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -3401,13 +3519,13 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
           ),
           _SliderRow(
             label: s.restRemindMinutes,
-            valueText: s.secondsValue(restRemindMinutes),
-            hint: s.restRemindMinutes,
+            valueText: s.minutesValue(restRemindMinutes),
+            hint: '',
             value: restRemindMinutes.toDouble(),
             min: 20,
             max: 120,
             divisions: 100,
-            onChanged: (_) {},
+            onChanged: onRestChanged,
             onChangeEnd: (value) => onRestMinutes(value.round()),
           ),
           SwitchListTile(
@@ -3419,24 +3537,24 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
           ),
           _SliderRow(
             label: s.pomodoroMinutes,
-            valueText: s.secondsValue(pomodoroMinutes),
-            hint: s.pomodoroMinutes,
+            valueText: s.minutesValue(pomodoroMinutes),
+            hint: '',
             value: pomodoroMinutes.toDouble(),
             min: 10,
             max: 60,
             divisions: 50,
-            onChanged: (_) {},
+            onChanged: onPomodoroChanged,
             onChangeEnd: (value) => onPomodoroMinutes(value.round()),
           ),
           _SliderRow(
             label: s.dailyGoal,
-            valueText: s.secondsValue(dailyGoalMinutes),
-            hint: s.dailyGoal,
+            valueText: s.minutesValue(dailyGoalMinutes),
+            hint: '',
             value: dailyGoalMinutes.toDouble(),
             min: 30,
             max: 600,
             divisions: 114,
-            onChanged: (_) {},
+            onChanged: onGoalChanged,
             onChangeEnd: (value) => onGoalMinutes(value.round()),
           ),
           Divider(height: 22, thickness: 1, color: p.line),
@@ -3563,7 +3681,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
           ),
           () {
             if (!(nightOwlSeen &&
-                (DateTime.now().hour >= 23 || DateTime.now().hour <= 3))) {
+                (DateTime.now().hour >= 23 || DateTime.now().hour <= 4))) {
               return const SizedBox.shrink();
             }
             final now = DateTime.now();
@@ -3660,10 +3778,11 @@ class _SliderRow extends StatelessWidget {
             onChangeEnd: onChangeEnd,
           ),
         ),
-        Text(
-          hint,
-          style: TextStyle(fontSize: 10.5, color: p.muted, height: 1.3),
-        ),
+        if (hint.isNotEmpty)
+          Text(
+            hint,
+            style: TextStyle(fontSize: 10.5, color: p.muted, height: 1.3),
+          ),
       ],
     );
   }
@@ -3770,17 +3889,6 @@ void _showSnack(BuildContext context, String message) {
 /// 窗口标题截断到 40 字，只在绑定对话框里展示。
 String _clipTitle(String title) =>
     title.length <= 40 ? title : '${title.substring(0, 40)}…';
-
-/// 毫秒转成人读的时长。
-String formatDuration(int millis) {
-  final safe = millis < 0 ? 0 : millis;
-  final seconds = (safe + 500) ~/ 1000;
-  if (seconds < 60) return '$seconds 秒';
-  final hours = seconds ~/ 3600;
-  final minutes = (seconds % 3600) ~/ 60;
-  if (hours > 0) return '$hours 小时 $minutes 分';
-  return '$minutes 分 ${seconds % 60} 秒';
-}
 
 /// 0~1 的比例转成整数百分比。
 String formatPercent(double ratio) {

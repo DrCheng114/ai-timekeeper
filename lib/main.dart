@@ -290,7 +290,12 @@ Future<void> main() async {
     bannerTrigger.value++;
   }
 
-  logInit(8, 'TrayService.initialize');
+  // 先加载配置，托盘菜单与原生窗口标题才能用上用户选择的语言。
+  logInit(8, 'Recorder.initialize');
+  await recorder.initialize();
+  final shellStrings = Strings.fromId(recorder.config.lang);
+
+  logInit(9, 'TrayService.initialize');
   final trayReady = await trayService.initialize(
     onShowWindow: windowService.show,
     onTodaySummary: showTodaySummary,
@@ -299,26 +304,26 @@ Future<void> main() async {
     onOpenDataDir: openDataDir,
     onExit: exitApp,
     isPaused: () => recorder.isPaused,
+    strings: shellStrings,
     silent: silentAtStart,
     visible: !hideTrayAtStart,
   );
 
-  logInit(9, 'trayReady=$trayReady');
+  logInit(10, 'trayReady=$trayReady');
   await CrashReporter.instance.recordTrayHealth(trayReady);
   // Close-to-tray is only safe when there is a tray icon to restore the
   // window from. Otherwise closing the window exits the app normally.
-  logInit(10, 'WindowService.initialize');
+  logInit(11, 'WindowService.initialize');
   await windowService.initialize(
     preventClose: trayReady,
     onExitRequested: () => unawaited(exitApp()),
     // 关窗到托盘前先落盘，避免隐藏期间累积的数据只在定时器到点才写。
     onCloseToTray: () => unawaited(recorder.flushNow()),
-    showOnStart: !silentAtStart,
-    title: Strings.fromId(recorder.config.lang).windowTitle,
+    // 托盘失败时静默启动也不能把窗口藏起来，否则程序既无托盘也无窗口。
+    showOnStart: !silentAtStart || !trayReady,
+    title: shellStrings.windowTitle,
   );
 
-  logInit(11, 'Recorder.initialize');
-  await recorder.initialize();
   recorder.incrementLaunchCount();
   recorder.setInstallAt(formatDateKey(DateTime.now()));
   logInit(12, 'Recorder.initialize done');

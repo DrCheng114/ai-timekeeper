@@ -20,16 +20,17 @@ class RecordRange {
 /// `root/config.json`——刻意放在 records 之外，不会被 90 天清理误删。
 /// 本类不依赖 Flutter，方便在独立进程里跑往返测试。
 class RecordStore {
-  RecordStore(this.root) {
-    stdout.writeln('[STORE] root=${root.path}');
-    stdout.writeln('[STORE] rootExists=${root.existsSync()}');
-    stdout.writeln('[STORE] recordsDir=${recordsDirectory.path}');
-    stdout.writeln('[STORE] recordsExists=${recordsDirectory.existsSync()}');
-    stdout.writeln('[STORE] todayFile=${recordFile(formatDateKey(DateTime.now())).path}');
-    stdout.writeln('[STORE] configFile=${configFile.path} exists=${configFile.existsSync()}');
-  }
+  RecordStore(this.root);
 
   final Directory root;
+
+  /// 临时文件序号：同进程内并发写不同目标时也不会撞名。
+  static int _tempSeq = 0;
+
+  String _tempPath(File target) {
+    _tempSeq++;
+    return '${target.path}.$_tempSeq.$pid.tmp';
+  }
 
   Directory get recordsDirectory => Directory(
     '${root.path}${Platform.pathSeparator}$kRecordsDirName',
@@ -87,27 +88,21 @@ class RecordStore {
   Future<void> save(DailyRecord record) async {
     final directory = recordsDirectory;
     final target = recordFile(record.date);
-    stdout.writeln('[SAVE] enter date=${record.date} apps=${record.apps.length} target=${target.path}');
     if (!await directory.exists()) {
       await directory.create(recursive: true);
-      stdout.writeln('[SAVE] created records dir');
     }
-    final temp = File('${target.path}.tmp');
+    final temp = File(_tempPath(target));
     try {
       final payload = jsonEncode(record.toJson());
       await temp.writeAsString(payload, flush: true);
-      stdout.writeln('[SAVE] temp bytes=${await temp.length()}');
       await temp.rename(target.path);
-      final exists = await target.exists();
-      final bytes = exists ? await target.length() : -1;
-      stdout.writeln('[SAVE] done exists=$exists bytes=$bytes');
     } catch (error, stackTrace) {
-      stdout.writeln('[SAVE] FAILED ${error.runtimeType}: $error\n$stackTrace');
       try {
         if (await temp.exists()) await temp.delete();
       } catch (cleanupError, cleanupStack) {
-        stdout.writeln('[SAVE] temp cleanup failed: $cleanupError\n$cleanupStack');
+        Logger.warn('store', '临时文件清理失败 $cleanupError\n$cleanupStack');
       }
+      Logger.error('store', '写入当日记录失败 ${target.path}', error, stackTrace);
       rethrow;
     }
   }
@@ -117,27 +112,19 @@ class RecordStore {
     final empty = DailyRecord(date: dateKey);
     final file = recordFile(dateKey);
     try {
-      if (!await file.exists()) {
-        stdout.writeln('[LOAD] missing -> empty (${file.path})');
-        return empty;
-      }
+      if (!await file.exists()) return empty;
       final raw = await _readTextWithRetry(file, '记录 $dateKey');
-      if (raw == null) {
-        stdout.writeln('[LOAD] 两次读取均失败 -> empty (${file.path})');
-        return empty;
-      }
+      if (raw == null) return empty;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) {
-        stdout.writeln('[LOAD] not a map -> empty, raw=$raw');
+        Logger.warn('store', '记录 $dateKey 不是 JSON 对象，按空记录处理');
         return empty;
       }
-      final record = DailyRecord.fromJson(
+      return DailyRecord.fromJson(
         decoded.map((key, value) => MapEntry(key.toString(), value)),
       );
-      stdout.writeln('[LOAD] ok bytes=${raw.length} apps=${record.apps.length} input=${record.inputMillis} wait=${record.waitMillis}');
-      return record;
     } catch (error, stackTrace) {
-      stdout.writeln('[LOAD] FAILED ${error.runtimeType}: $error\n$stackTrace -> empty');
+      Logger.error('store', '读取记录 $dateKey 失败，按空记录处理', error, stackTrace);
       return empty;
     }
   }
@@ -240,23 +227,22 @@ class RecordStore {
     final file = configFile;
     try {
       if (!await file.exists()) {
-        stdout.writeln('[CONFIG] missing -> default (${file.path})');
-        return const AppConfig();
+        // 首次启动即落盘默认配置：启动自检要求 config.json 存在，
+        // 且后续各模块都假定它可读，缺文件时回落默认却不落盘会导致自检误报。
+        const defaults = AppConfig();
+        await saveConfig(defaults);
+        return defaults;
       }
       final raw = await _readTextWithRetry(file, '配置');
-      if (raw == null) {
-        stdout.writeln('[CONFIG] 两次读取均失败 -> default (${file.path})');
-        return const AppConfig();
-      }
+      if (raw == null) return const AppConfig();
       final decoded = jsonDecode(raw);
       if (decoded is! Map) {
-        stdout.writeln('[CONFIG] not a map -> default, raw=$raw');
+        Logger.warn('store', '配置不是 JSON 对象，回落默认配置');
         return const AppConfig();
       }
       final config = AppConfig.fromJson(
         decoded.map((key, value) => MapEntry(key.toString(), value)),
       );
-      stdout.writeln('[CONFIG] loaded bytes=${raw.length} allow=${config.allowlist} exclude=${config.excludelist}');
       // 老配置缺字段时补默认值并回写一次，之后不再重复写。
       const newKeys = <String>[
         'typingThresholdMs',
@@ -290,33 +276,41 @@ class RecordStore {
       final langNeedsWrite = decoded['lang'] != config.lang;
       if (langNeedsWrite || newKeys.any((key) => !decoded.containsKey(key))) {
         await saveConfig(config);
-        stdout.writeln('[CONFIG] 补齐缺失字段并回写');
       }
       return config;
     } catch (error, stackTrace) {
-      stdout.writeln('[CONFIG] parse FAILED ${error.runtimeType}: $error\n$stackTrace -> default');
+      Logger.error('store', '解析配置失败，回落默认配置', error, stackTrace);
       return const AppConfig();
     }
   }
 
-  /// 写配置，同样走临时文件 + 改名。
-  Future<void> saveConfig(AppConfig config) async {
+  /// 配置写盘串行化：并发调用按顺序落盘，最后一次调用一定是最终内容。
+  Future<void> _configChain = Future<void>.value();
+
+  /// 写配置，同样走临时文件 + 改名；并发的多次写会排队，不会互相踩临时文件。
+  Future<void> saveConfig(AppConfig config) {
+    final payload = jsonEncode(config.toJson());
+    final task = _configChain.then((_) => _writeConfig(payload));
+    _configChain = task.then((_) {}, onError: (Object _) {});
+    return task;
+  }
+
+  Future<void> _writeConfig(String payload) async {
     final target = configFile;
-    stdout.writeln('[CFGSAVE] enter target=${target.path} allow=${config.allowlist} exclude=${config.excludelist}');
     if (!await root.exists()) {
       await root.create(recursive: true);
-      stdout.writeln('[CFGSAVE] created root');
     }
-    final temp = File('${target.path}.tmp');
+    final temp = File(_tempPath(target));
     try {
-      await temp.writeAsString(jsonEncode(config.toJson()), flush: true);
-      stdout.writeln('[CFGSAVE] temp bytes=${await temp.length()}');
+      await temp.writeAsString(payload, flush: true);
       await temp.rename(target.path);
-      final exists = await target.exists();
-      final bytes = exists ? await target.length() : -1;
-      stdout.writeln('[CFGSAVE] done exists=$exists bytes=$bytes');
     } catch (error, stackTrace) {
-      stdout.writeln('[CFGSAVE] FAILED ${error.runtimeType}: $error\n$stackTrace');
+      try {
+        if (await temp.exists()) await temp.delete();
+      } catch (_) {
+        // 临时文件清理失败不影响主流程。
+      }
+      Logger.error('store', '写入配置失败 ${target.path}', error, stackTrace);
       rethrow;
     }
   }

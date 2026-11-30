@@ -11,7 +11,7 @@ import 'record_store.dart';
 class ExportService {
   static Directory exportDir(Directory root) {
     final dir = Directory(
-      '${AppPaths.dataRoot.path}${Platform.pathSeparator}exports',
+      '${root.path}${Platform.pathSeparator}exports',
     );
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return dir;
@@ -76,7 +76,12 @@ class ExportService {
         final share = current.total.totalMillis == 0
             ? 0
             : (app.totalMillis * 100 / current.total.totalMillis).round();
-        buffer.writeln('- ${app.displayName}: ${_duration(app.totalMillis)} ($share%)');
+        final name = localizedDisplayName(
+          app.appKey,
+          app.displayName,
+          s.lang.id,
+        );
+        buffer.writeln('- $name: ${_duration(app.totalMillis)} ($share%)');
       }
     }
     int delta(int now, int before) =>

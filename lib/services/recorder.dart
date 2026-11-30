@@ -24,7 +24,12 @@ class Recorder extends ChangeNotifier {
 
   /// 落盘定时器，只负责把脏数据刷到磁盘。
   Timer? _saveTimer;
-  bool _saving = false;
+
+  /// 所有写盘串成一条链：并发调用不会互相覆盖，退出时的收尾也不会被跳过。
+  Future<void> _saveChain = Future<void>.value();
+
+  /// 脏数据代次：保存期间又有新累加时代次会变，据此决定是否清脏标记。
+  int _dirtyGeneration = 0;
 
   /// 自动快照：每 5 分钟检查一次，输入增量超过 60 秒立即落盘。
   Timer? _snapshotTimer;
@@ -76,6 +81,9 @@ class Recorder extends ChangeNotifier {
   bool _prevTickable = false;
   String? _prevProcessName;
 
+  /// 上一 tick 采样时所在的小时桶，结算时用它而不是结算时刻的小时。
+  int _prevHour = 0;
+
   // 连续输入与番茄钟：复用 1 秒采样 tick，不新增 Timer。
   int _continuousTypingSeconds = 0;
   int _pomodoroFocusSeconds = 0;
@@ -124,9 +132,10 @@ class Recorder extends ChangeNotifier {
       return;
     }
 
-    final configExisted = await store.configFile.exists();
-    debugPrint('[INIT] config.json existed=$configExisted');
+    var configExisted = false;
     try {
+      configExisted = await store.configFile.exists();
+      debugPrint('[INIT] config.json existed=$configExisted');
       final config = await store.loadConfig();
       _detector.updateConfig(config);
       debugPrint('[INIT] 配置来源=${configExisted ? "读取已有" : "新建默认"} allow=${config.allowlist} exclude=${config.excludelist}');
@@ -138,7 +147,13 @@ class Recorder extends ChangeNotifier {
         final bytes = exists ? await store.configFile.length() : -1;
         debugPrint('[INIT] 默认配置已写入 exists=$exists bytes=$bytes');
       }
+    } catch (error, stackTrace) {
+      // 配置读写失败只影响本次运行内的默认值，绝不能连累今天的历史记录。
+      debugPrint('[INIT] 配置载入失败 ${error.runtimeType}: $error');
+      Logger.error('init', '配置载入失败（继续加载今日记录）', error, stackTrace);
+    }
 
+    try {
       final loaded = await store.load(formatDateKey(DateTime.now()));
       _today = loaded;
       _dirty = false;
@@ -288,30 +303,22 @@ class Recorder extends ChangeNotifier {
     unawaited(_flush());
   }
 
-  /// 关窗到托盘等场景的立即落盘；并发由 [_flush] 自己收敛。
+  /// 关窗到托盘等场景的立即落盘。
   Future<void> flushNow() => _flush();
 
-  /// 把脏数据写下去。并发调用只会有一个真正在写。
+  /// 把脏数据写下去。所有写入都排进同一条链，退出收尾不会被在途保存跳过。
   Future<void> _flush() async {
     final store = this.store;
-    debugPrint('[FLUSH] store=${store != null} dirty=$_dirty saving=$_saving date=${_today.date} apps=${_today.apps.length}');
-    if (store == null) {
-      debugPrint('[FLUSH] skip: 没有 store');
-      return;
-    }
-    if (!_dirty) {
-      debugPrint('[FLUSH] skip: 不脏，无需写盘');
-      return;
-    }
-    if (_saving) {
-      debugPrint('[FLUSH] skip: 正在写');
-      return;
-    }
-    _saving = true;
+    if (store == null) return;
+    if (!_dirty) return;
+    final record = _today;
+    final generation = _dirtyGeneration;
     try {
-      await store.save(_today);
-      _dirty = false;
-      _inputMillisAtLastFlush = _today.inputMillis;
+      await _saveRecord(record);
+      // 保存期间如果又累加了新数据，脏标记必须保留给下一轮。
+      if (generation == _dirtyGeneration) _dirty = false;
+      _inputMillisAtLastFlush =
+          _today.date == record.date ? _today.inputMillis : 0;
       if (_saveFailures != 0) {
         _saveFailures = 0;
         _saveFailed = false;
@@ -332,9 +339,29 @@ class Recorder extends ChangeNotifier {
         _notifyIfOpen();
         Logger.warn('recorder', '连续写盘失败 $_saveFailures 次，界面提示保存失败');
       }
-    } finally {
-      _saving = false;
     }
+  }
+
+  /// 把一次保存排进写盘队列；上一个任务失败也不会打断后续任务。
+  Future<void> _saveRecord(DailyRecord record) {
+    final store = this.store;
+    if (store == null) return Future<void>.value();
+    final task = _saveChain.then((_) => store.save(record));
+    _saveChain = task.then((_) {}, onError: (Object _) {});
+    return task;
+  }
+
+  /// 备份恢复后从磁盘重新载入当天记录，丢弃内存里尚未落盘的旧值。
+  Future<void> reloadToday() async {
+    final store = this.store;
+    if (store == null) return;
+    final loaded = await store.load(formatDateKey(DateTime.now()));
+    _today = loaded;
+    _dirty = false;
+    _dirtyGeneration++;
+    _inputMillisAtLastFlush = loaded.inputMillis;
+    _clearPrev();
+    _notifyIfOpen();
   }
 
   /// 16ms 轮询：只看“有没有键按下”和“指针动没动”，不累加、不发通知。
@@ -345,9 +372,8 @@ class Recorder extends ChangeNotifier {
 
     final now = DateTime.now().millisecondsSinceEpoch;
 
-    if (Win32Ffi.isAnyKeyDown()) {
-      final hit = Win32Ffi.anyKeyDownHit();
-      debugPrint('[POLL] pollKey hit vk=${hit?.$1} ret=${hit?.$2}');
+    // 只扫一遍按键表：anyKeyDownHit 返回非空即视为有键按下。
+    if (Win32Ffi.anyKeyDownHit() != null) {
       _lastKeyDownMs = now;
     }
 
@@ -385,10 +411,12 @@ class Recorder extends ChangeNotifier {
 
     if (_ptrSummaryAt == 0) _ptrSummaryAt = now;
     if (now - _ptrSummaryAt >= 10000) {
-      debugPrint(
-        '[PTR] 10s rawMax=$_ptrRawMax dropped=$_ptrDropped'
-        ' accepted=$_ptrAccepted window=$total',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[PTR] 10s rawMax=$_ptrRawMax dropped=$_ptrDropped'
+          ' accepted=$_ptrAccepted window=$total',
+        );
+      }
       _ptrRawMax = 0;
       _ptrDropped = 0;
       _ptrAccepted = 0;
@@ -458,6 +486,7 @@ class Recorder extends ChangeNotifier {
     String? appKey,
     String? processKey,
   ) {
+    if (!kDebugMode) return;
     debugPrint(
       '[TICK] now=$nowMs keyAgeMs=${nowMs - _lastKeyDownMs}'
       ' ptrAgeMs=${nowMs - _lastPointerActivityMs} ptrRaw=$_lastPointerFramePx'
@@ -689,7 +718,7 @@ class Recorder extends ChangeNotifier {
     final buffer = StringBuffer('date,appKey,name,inputMillis,waitMillis\n');
     for (final day in days) {
       for (final app in day.sortedApps) {
-        final name = app.displayName.replaceAll('"', "''");
+        final name = app.displayName.replaceAll('"', '""');
         buffer.writeln(
           '${day.date},${app.appKey},"$name",'
           '${app.inputMillis},${app.waitMillis}',
@@ -736,7 +765,10 @@ class Recorder extends ChangeNotifier {
     _closed = true;
     stop();
     try {
-      await _flush().timeout(const Duration(seconds: 30));
+      // 先冲一次脏数据，再等排队中的写盘全部收尾，避免退出时半截写入。
+      await _flush().then((_) => _saveChain).timeout(
+            const Duration(seconds: 30),
+          );
       debugPrint('[CLOSE] 收尾完成 dirty=$_dirty');
     } on TimeoutException {
       debugPrint('[CLOSE] 落盘超过 30 秒，放弃本次写入 dirty=$_dirty');
@@ -754,6 +786,7 @@ class Recorder extends ChangeNotifier {
 
   /// 一个 tick 一个 try：单次失败只产出一份「读取失败」快照，定时器继续跑。
   void _tick() {
+    if (_closed) return;
     DashboardSnapshot next;
     try {
       next = _buildSnapshot();
@@ -772,32 +805,31 @@ class Recorder extends ChangeNotifier {
       );
     }
     _snapshot = next;
-    notifyListeners();
+    _notifyIfOpen();
   }
 
   DashboardSnapshot _buildSnapshot() {
     final now = DateTime.now();
     final dateKey = formatDateKey(now);
     if (_today.date != dateKey) {
-      // 跨零点：先把旧的一天落盘，再换新的空记录。
-      if (_dirty && store != null) unawaited(_flush());
+      // 跨零点：先把上一段结算进旧的一天并落盘，再换新的空记录。
+      _settlePrev();
+      _clearPrev();
+      final oldDay = _today;
       _today = DailyRecord.empty(now);
       _dirty = false;
+      _dirtyGeneration++;
       _inputMillisAtLastFlush = 0;
-    }
-
-    // a. 结算上一 tick：固定 1000ms，只进一个桶。
-    if (_prevTickable && _prevAppKey != null) {
-      final tickCategory =
-          _pomodoroRestSeconds > 0 ? TickCategory.none : _prevCategory;
-      _accumulate(
-        _prevAppKey!,
-        tickCategory,
-        kSampleIntervalMs,
-        _prevProcessName ?? '',
-        _prevDisplayName,
-        now.hour,
-      );
+      if (store != null) {
+        unawaited(
+          _saveRecord(oldDay).catchError((Object error, StackTrace stackTrace) {
+            Logger.warn('recorder', '跨零点落盘旧记录失败 $error');
+          }),
+        );
+      }
+    } else {
+      // a. 结算上一 tick：固定 1000ms，只进一个桶。
+      _settlePrev();
     }
 
     if (_paused) {
@@ -923,6 +955,7 @@ class Recorder extends ChangeNotifier {
     _prevCategory = category;
     _prevTickable = category != TickCategory.none;
     _prevProcessName = processKey;
+    _prevHour = now.hour;
 
     // d. 生成快照。
     return DashboardSnapshot(
@@ -935,6 +968,21 @@ class Recorder extends ChangeNotifier {
     );
   }
 
+
+  /// 结算上一 tick：固定 1000ms，只进一个桶；小时桶用采样时刻而不是结算时刻。
+  void _settlePrev() {
+    if (!_prevTickable || _prevAppKey == null) return;
+    final tickCategory =
+        _pomodoroRestSeconds > 0 ? TickCategory.none : _prevCategory;
+    _accumulate(
+      _prevAppKey!,
+      tickCategory,
+      kSampleIntervalMs,
+      _prevProcessName ?? '',
+      _prevDisplayName,
+      _prevHour,
+    );
+  }
 
   /// 把一段固定 1000ms 记到 appKey 上，只会进输入或等待其中之一。
   void _accumulate(
@@ -974,6 +1022,7 @@ class Recorder extends ChangeNotifier {
         )
         .addHour(hour, input: inputAdd, wait: waitAdd);
     _dirty = true;
+    _dirtyGeneration++;
   }
 
   /// 只在本程序获得焦点的那一刻读上一个前台窗口的标题，读一次就够。

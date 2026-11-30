@@ -621,6 +621,138 @@ class Strings {
       lang == AppLang.en ? '$value ms' : '$value 毫秒';
   String secondsValue(int value) =>
       lang == AppLang.en ? '$value s' : '$value 秒';
+  String minutesValue(int value) => switch (lang) {
+        AppLang.zhTW => '$value 分鐘',
+        AppLang.en => '$value min',
+        _ => '$value 分钟',
+      };
+
+  /// 时长：小于 1 分钟按秒，否则到分钟，超过 1 小时带小时。
+  String duration(int millis) {
+    final safe = millis < 0 ? 0 : millis;
+    final seconds = (safe + 500) ~/ 1000;
+    if (seconds < 60) return secondsValue(seconds);
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final restSeconds = seconds % 60;
+    if (hours > 0) {
+      return switch (lang) {
+        AppLang.zhTW => '$hours 小時 $minutes 分',
+        AppLang.en => '$hours h $minutes min',
+        _ => '$hours 小时 $minutes 分',
+      };
+    }
+    return switch (lang) {
+      AppLang.zhTW => '$minutes 分 $restSeconds 秒',
+      AppLang.en => '$minutes min $restSeconds s',
+      _ => '$minutes 分 $restSeconds 秒',
+    };
+  }
+
+  String appCount(int count) => switch (lang) {
+        AppLang.zhTW => '$count 個',
+        AppLang.en => '$count apps',
+        _ => '$count 个',
+      };
+
+  String get bindingMatchMode => switch (lang) {
+        AppLang.zhTW => '匹配方式',
+        AppLang.en => 'Match by',
+        _ => '匹配方式',
+      };
+  String get bindingByExe => switch (lang) {
+        AppLang.zhTW => '按行程',
+        AppLang.en => 'Process',
+        _ => '按进程',
+      };
+  String get bindingByTitle => switch (lang) {
+        AppLang.zhTW => '按標題關鍵字',
+        AppLang.en => 'Title keyword',
+        _ => '按标题关键字',
+      };
+  String bindingTypeLabel(String id) =>
+      id == 'title' ? bindingByTitle : bindingByExe;
+  String get bindingPatternLabel => switch (lang) {
+        AppLang.zhTW => '匹配字串',
+        AppLang.en => 'Pattern',
+        _ => '匹配串',
+      };
+  String get bindingAppKeyLabel => switch (lang) {
+        AppLang.zhTW => '應用標識 appKey',
+        AppLang.en => 'App key',
+        _ => '应用标识 appKey',
+      };
+  String get bindingNameLabel => switch (lang) {
+        AppLang.zhTW => '顯示名稱',
+        AppLang.en => 'Display name',
+        _ => '显示名称',
+      };
+  String get bindingUnknownProcess => switch (lang) {
+        AppLang.zhTW => '未知行程',
+        AppLang.en => 'Unknown process',
+        _ => '未知进程',
+      };
+  String get bindingCancel => switch (lang) {
+        AppLang.zhTW => '取消',
+        AppLang.en => 'Cancel',
+        _ => '取消',
+      };
+  String get bindingConfirm => switch (lang) {
+        AppLang.zhTW => '確認',
+        AppLang.en => 'Confirm',
+        _ => '确认',
+      };
+  String bindingDialogTitle(int count) => switch (lang) {
+        AppLang.zhTW => '綁定視窗 · 共 $count 個',
+        AppLang.en => 'Bind a window · $count available',
+        _ => '绑定窗口 · 共 $count 个',
+      };
+  String get bindingNoWindows => switch (lang) {
+        AppLang.zhTW => '目前沒有可綁定的可見視窗。',
+        AppLang.en => 'No visible windows to bind.',
+        _ => '当前没有可绑定的可见窗口。',
+      };
+
+  String get trayShowSummary => switch (lang) {
+        AppLang.zhTW => '今日速覽',
+        AppLang.en => 'Today at a glance',
+        _ => '今日速览',
+      };
+  String get trayPause => switch (lang) {
+        AppLang.zhTW => '暫停記錄',
+        AppLang.en => 'Pause tracking',
+        _ => '暂停记录',
+      };
+  String get trayResume => switch (lang) {
+        AppLang.zhTW => '恢復記錄',
+        AppLang.en => 'Resume tracking',
+        _ => '恢复记录',
+      };
+  String get trayOpenData => switch (lang) {
+        AppLang.zhTW => '開啟資料目錄',
+        AppLang.en => 'Open data folder',
+        _ => '打开数据目录',
+      };
+  String get trayExit => switch (lang) {
+        AppLang.zhTW => '退出問記',
+        AppLang.en => 'Quit wenji',
+        _ => '退出问记',
+      };
+  String get traySilent => switch (lang) {
+        AppLang.zhTW => '靜默啟動',
+        AppLang.en => 'Silent start',
+        _ => '静默启动',
+      };
+  String get backupFailed => switch (lang) {
+        AppLang.zhTW => '備份失敗',
+        AppLang.en => 'Backup failed',
+        _ => '备份失败',
+      };
+  String get restoreFailed => switch (lang) {
+        AppLang.zhTW => '恢復失敗',
+        AppLang.en => 'Restore failed',
+        _ => '恢复失败',
+      };
   String get settingAutostart => _t('settingAutostart');
   String get settingSilentStart => _t('settingSilentStart');
   String get settingHideTrayIcon => _t('settingHideTrayIcon');

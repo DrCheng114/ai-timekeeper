@@ -18,29 +18,44 @@ class BackupService {
     final path = '${ExportService.exportDir(root).path}${Platform.pathSeparator}'
         'backup-${_stamp(DateTime.now())}.zip';
     final encoder = ZipFileEncoder();
-    encoder.create(path);
     final metaFile = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}'
       'wenji-meta-${_stamp(DateTime.now())}.json',
     );
-    await metaFile.writeAsString(
-      jsonEncode(<String, dynamic>{
-        'appVersion': kAppVersion,
-        'exportedAt': DateTime.now().toIso8601String(),
-      }),
-      flush: true,
-    );
-    encoder.addFileSync(metaFile, 'meta.json');
-    metaFile.deleteSync();
-    final config = File('${root.path}${Platform.pathSeparator}$kConfigFileName');
-    if (config.existsSync()) encoder.addFileSync(config, kConfigFileName);
-    for (final name in <String>[kRecordsDirName, 'avatars']) {
-      final dir = Directory('${root.path}${Platform.pathSeparator}$name');
-      if (dir.existsSync()) {
-        encoder.addDirectorySync(dir);
+    try {
+      encoder.create(path);
+      await metaFile.writeAsString(
+        jsonEncode(<String, dynamic>{
+          'appVersion': kAppVersion,
+          'exportedAt': DateTime.now().toIso8601String(),
+        }),
+        flush: true,
+      );
+      encoder.addFileSync(metaFile, 'meta.json');
+      final config = File(
+        '${root.path}${Platform.pathSeparator}$kConfigFileName',
+      );
+      if (config.existsSync()) encoder.addFileSync(config, kConfigFileName);
+      for (final name in <String>[kRecordsDirName, 'avatars']) {
+        final dir = Directory('${root.path}${Platform.pathSeparator}$name');
+        if (dir.existsSync()) {
+          encoder.addDirectorySync(dir);
+        }
+      }
+    } finally {
+      // 出错也要关掉 zip，避免留下半截文件或占着句柄。
+      try {
+        encoder.close();
+      } catch (_) {
+        // 未成功创建时 close 可能失败，忽略。
+      }
+      // meta 临时文件在任意失败路径都要清理，避免累积在系统临时目录。
+      try {
+        if (metaFile.existsSync()) metaFile.deleteSync();
+      } catch (_) {
+        // 清理失败不影响主流程。
       }
     }
-    encoder.close();
     return path;
   }
 
@@ -79,9 +94,16 @@ class BackupService {
           if (name.startsWith('crash_reports') || name.startsWith('exports')) {
             continue;
           }
+          // 拒绝路径穿越与绝对路径，避免备份包把文件写到数据目录之外。
+          final segments = name.replaceAll('\\', '/').split('/');
+          if (segments.contains('..') ||
+              name.contains(':') ||
+              name.startsWith('/')) {
+            continue;
+          }
           final target = File(
             '${root.path}${Platform.pathSeparator}'
-            '${name.replaceAll('/', Platform.pathSeparator)}',
+            '${segments.join(Platform.pathSeparator)}',
           );
           if (!target.parent.existsSync()) {
             target.parent.createSync(recursive: true);

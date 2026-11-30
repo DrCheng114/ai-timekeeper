@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.2';
+const String kAppVersion = '2.2.1';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。
@@ -510,6 +510,12 @@ String builtInAppNameFor(String appKey, String lang) {
   return names[appKey] ?? kBuiltInAiApps[appKey]?.displayName ?? appKey;
 }
 
+/// 统计展示用名称：内置应用按界面语言取译名，其余回落到记录里保存的名称。
+String localizedDisplayName(String appKey, String displayName, String lang) {
+  if (isBuiltInAiApp(appKey)) return builtInAppNameFor(appKey, lang);
+  return displayName;
+}
+
 // ---------------------------------------------------------------------------
 // 状态
 // ---------------------------------------------------------------------------
@@ -659,8 +665,12 @@ class AppUsage {
     this.waitMillis = 0,
   });
 
-  factory AppUsage.fromJson(Map<String, dynamic> json) {
-    final appKey = (_stringValue(json['appKey'])).toLowerCase();
+  factory AppUsage.fromJson(
+    Map<String, dynamic> json, {
+    String fallbackKey = '',
+  }) {
+    final rawKey = _stringValue(json['appKey']).toLowerCase();
+    final appKey = rawKey.isEmpty ? fallbackKey.toLowerCase() : rawKey;
     // toJson 写的是 'name'，这里必须读同名键，否则显示名会静默退化成「未知应用」。
     final displayName = _stringValue(json['name']);
     return AppUsage(
@@ -751,7 +761,10 @@ class DailyRecord {
       for (final entry in rawApps.entries) {
         final key = entry.key.toString();
         if (entry.value is! Map) continue;
-        final usage = AppUsage.fromJson(_stringKeyedMap(entry.value));
+        final usage = AppUsage.fromJson(
+          _stringKeyedMap(entry.value),
+          fallbackKey: key,
+        );
         final resolvedKey = usage.appKey.isEmpty ? key : usage.appKey;
         apps[resolvedKey] = usage;
         inputFromApps += usage.inputMillis;
@@ -855,7 +868,9 @@ class DailyRecord {
     );
   }
 
-  /// 顶层数字一律由分项求和得出，不再单独维护一份，避免两个来源漂移。
+  /// 顶层数字优先由分项求和，避免两个来源漂移。
+  /// 唯一例外：apps 为空时（v1 老格式只有顶层值），保留顶层原值，
+  /// 与 fromJson 的兼容分支对称，否则一次写盘就会把历史总量清零。
   Map<String, dynamic> toJson() {
     var inputTotal = 0;
     var waitTotal = 0;
@@ -865,11 +880,12 @@ class DailyRecord {
       waitTotal += entry.value.waitMillis;
       appJson[entry.key] = entry.value.toJson();
     }
+    final hasApps = apps.isNotEmpty;
     return <String, dynamic>{
       'version': 2,
       'date': date,
-      'inputMillis': inputTotal,
-      'waitMillis': waitTotal,
+      'inputMillis': hasApps ? inputTotal : inputMillis,
+      'waitMillis': hasApps ? waitTotal : waitMillis,
       'hourlyInput': List<int>.of(hourlyInput),
       'hourlyWait': List<int>.of(hourlyWait),
       'apps': appJson,
@@ -1230,9 +1246,19 @@ class AppConfig {
   /// 增删绑定，返回新配置；不改动其它字段。
   AppConfig addWindowBinding(WindowBinding binding) {
     if (!binding.isValid) return this;
+    // 入库前统一规范名字：exe 类型去 .exe 且转小写，避免当天记录里出现
+    // 「Base」和「base」两行，重启后归一化又对不上。
+    final appKey = normalizeAppKey(binding.appKey);
+    if (appKey == null) return this;
+    final normalized = binding.copyWith(
+      appKey: appKey,
+      pattern: binding.type == WindowBindingType.exe
+          ? (normalizeAppKey(binding.pattern) ?? binding.pattern)
+          : binding.pattern.trim(),
+    );
     return copyWith(
       windowBindings: List<WindowBinding>.unmodifiable(
-        <WindowBinding>[...windowBindings, binding],
+        <WindowBinding>[...windowBindings, normalized],
       ),
     );
   }

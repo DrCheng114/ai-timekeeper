@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:tray_manager/tray_manager.dart';
 
+import '../i18n.dart';
 import '../models.dart';
 
 typedef TrayCallback = Future<void> Function();
@@ -24,6 +25,7 @@ class TrayService {
   bool _silent = false;
   bool _visible = true;
   bool _paused = false;
+  Strings _strings = Strings.fromId('zhCN');
 
   bool get isReady => _ready;
   String get loadedAsset => _loadedAsset;
@@ -41,10 +43,12 @@ class TrayService {
     required TrayCallback onOpenDataDir,
     required TrayCallback onExit,
     required bool Function() isPaused,
+    Strings? strings,
     bool silent = false,
     bool visible = true,
   }) async {
     if (_ready) return true;
+    if (strings != null) _strings = strings;
 
     try {
       final trayIcon = TrayIcon.create();
@@ -77,23 +81,23 @@ class TrayService {
       }
 
       final summaryItem = MenuItem.createWithLabelAndType(
-        '今日速览',
+        _strings.trayShowSummary,
         MenuItemType.normal,
       );
       final pauseItem = MenuItem.createWithLabelAndType(
-        '暂停记录',
+        _strings.trayPause,
         MenuItemType.normal,
       );
       final resumeItem = MenuItem.createWithLabelAndType(
-        '恢复记录',
+        _strings.trayResume,
         MenuItemType.normal,
       );
       final dataItem = MenuItem.createWithLabelAndType(
-        '打开数据目录',
+        _strings.trayOpenData,
         MenuItemType.normal,
       );
       final exitItem = MenuItem.createWithLabelAndType(
-        '退出问记',
+        _strings.trayExit,
         MenuItemType.normal,
       );
       if (summaryItem == null ||
@@ -165,10 +169,12 @@ class TrayService {
 
   String get _tooltip {
     final parts = <String>[
-      if (_paused) '已暂停',
-      if (_silent) '静默运行中',
+      if (_paused) _strings.statusPaused,
+      if (_silent) _strings.traySilent,
     ];
-    return parts.isEmpty ? kAppName : '$kAppName（${parts.join('，')}）';
+    return parts.isEmpty
+        ? _strings.windowTitle
+        : '${_strings.windowTitle}（${parts.join('，')}）';
   }
 
   /// 静默态切换时同步托盘提示。

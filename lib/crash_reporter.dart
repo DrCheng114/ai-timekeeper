@@ -286,7 +286,15 @@ class CrashReporter {
         final bindings = decoded['windowBindings'];
         if (bindings is List) {
           for (final entry in bindings) {
-            if (entry is Map) entry.remove('title');
+            if (entry is Map) {
+              // 标题类绑定的 pattern 是用户输入的标题片段，报告里打码。
+              // name 在 fromJson 中可能回退成 pattern，同样要打码，避免泄漏。
+              if (entry['type'] == 'title') {
+                entry['pattern'] = '***';
+                entry['name'] = '***';
+              }
+              entry.remove('title');
+            }
           }
         }
         return const JsonEncoder.withIndent('  ').convert(decoded);
@@ -314,7 +322,7 @@ class CrashReporter {
       ..writeln(report.stack)
       ..writeln('日志尾部 200 行:')
       ..writeln(_logTail())
-      ..writeln('config.json (已移除 windowBindings 标题字段):')
+      ..writeln('config.json (windowBindings 标题片段已打码):')
       ..writeln(_configText());
     file.writeAsStringSync(body.toString(), flush: true);
     return file.path;
@@ -564,7 +572,7 @@ class _CrashDialogState extends State<_CrashDialog> {
           children: <Widget>[
             Text(t('crashSummaryLabel'), style: const TextStyle(fontSize: 11, color: Color(0xFF7A8499))),
             Text(brief, style: const TextStyle(fontSize: 13)),
-            Text('${t('crashTypeLabel')}: ${report.runtimeType.toString()}',
+            Text('${t('crashTypeLabel')}: ${report.title}',
                 style: const TextStyle(fontSize: 11)),
             const SizedBox(height: 8),
             Text('${t('crashVersionLabel')} $kAppVersion', style: gray),
