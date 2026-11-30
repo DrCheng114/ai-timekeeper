@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:tray_manager/tray_manager.dart';
 
 import '../models.dart';
@@ -14,17 +15,15 @@ typedef TrayCallback = Future<void> Function();
 /// collected would release its native handle and make the icon disappear.
 class TrayService {
   TrayIcon? _trayIcon;
-  MenuItem? _pauseItem;
-  MenuItem? _autostartItem;
   bool _ready = false;
 
   /// 最终加载成功的资源名与磁盘路径，供自测报告读取。
   String _loadedAsset = '';
   String _loadedPath = '';
   int _loadedBytes = 0;
-  bool Function()? _autostartEnabled;
   bool _silent = false;
   bool _visible = true;
+  bool _paused = false;
 
   bool get isReady => _ready;
   String get loadedAsset => _loadedAsset;
@@ -36,12 +35,12 @@ class TrayService {
   /// status area.
   Future<bool> initialize({
     required TrayCallback onShowWindow,
-    required TrayCallback onTogglePause,
-    required TrayCallback onToggleAutostart,
+    required TrayCallback onTodaySummary,
+    required TrayCallback onPause,
+    required TrayCallback onResume,
     required TrayCallback onOpenDataDir,
-    required TrayCallback onLeftClick,
     required TrayCallback onExit,
-    required bool Function() autostartEnabled,
+    required bool Function() isPaused,
     bool silent = false,
     bool visible = true,
   }) async {
@@ -53,28 +52,16 @@ class TrayService {
         throw StateError('无法创建托盘图标');
       }
       _trayIcon = trayIcon;
-      _autostartEnabled = autostartEnabled;
+      _paused = isPaused();
       _silent = silent;
       _visible = visible;
 
-      // Flutter 图片解码不支持 ICO，只加载 PNG；按系统缩放挑一张。
+      // 按系统缩放挑一张：150% 以上用 32，以下用 16；两张都落到临时目录。
       final views = PlatformDispatcher.instance.views;
       final scale = views.isEmpty ? 1.0 : views.first.devicePixelRatio;
-      final asset = scale >= 1.5 ? kTrayIconAsset32 : kTrayIconAsset16;
-      final icon = ImageAsset.fromAsset(asset);
-      if (icon == null) {
-        throw StateError('无法加载托盘图标资源 $asset');
+      if (!await _setIcon(trayIcon, scale)) {
+        throw StateError('托盘图标三级全部失败，降级为无托盘运行');
       }
-      _loadedAsset = asset;
-      _loadedPath = _assetPath(_loadedAsset);
-      try {
-        _loadedBytes = _loadedPath.isEmpty
-            ? 0
-            : File(_loadedPath).lengthSync();
-      } catch (_) {
-        _loadedBytes = 0;
-      }
-      trayIcon.icon = icon;
       trayIcon.setTooltip(_tooltip);
       Logger.info(
         'tray',
@@ -89,67 +76,53 @@ class TrayService {
         throw StateError('无法创建托盘菜单');
       }
 
-      final showItem = MenuItem.createWithLabelAndType(
-        '显示主窗口',
+      final summaryItem = MenuItem.createWithLabelAndType(
+        '今日速览',
         MenuItemType.normal,
       );
       final pauseItem = MenuItem.createWithLabelAndType(
         '暂停记录',
         MenuItemType.normal,
       );
-      final exitItem = MenuItem.createWithLabelAndType(
-        '退出',
+      final resumeItem = MenuItem.createWithLabelAndType(
+        '恢复记录',
         MenuItemType.normal,
-      );
-      if (showItem == null || pauseItem == null || exitItem == null) {
-        throw StateError('无法创建托盘菜单项');
-      }
-
-      // 勾选态每次打开菜单时实读注册表，不缓存。
-      final autostartItem = MenuItem.createWithLabelAndType(
-        '开机自启',
-        MenuItemType.checkbox,
       );
       final dataItem = MenuItem.createWithLabelAndType(
         '打开数据目录',
         MenuItemType.normal,
       );
-      if (autostartItem == null || dataItem == null) {
+      final exitItem = MenuItem.createWithLabelAndType(
+        '退出问记',
+        MenuItemType.normal,
+      );
+      if (summaryItem == null ||
+          pauseItem == null ||
+          resumeItem == null ||
+          dataItem == null ||
+          exitItem == null) {
         throw StateError('无法创建托盘菜单项');
       }
-      autostartItem.state = _autostartChecked()
-          ? MenuItemState.checked
-          : MenuItemState.unchecked;
 
-      showItem.addListener((event) {
-        if (event is MenuItemClickedEvent) {
-          unawaited(onShowWindow());
-        }
+      summaryItem.addListener((event) {
+        if (event is MenuItemClickedEvent) unawaited(onTodaySummary());
       });
       pauseItem.addListener((event) {
-        if (event is MenuItemClickedEvent) {
-          unawaited(onTogglePause());
-        }
+        if (event is MenuItemClickedEvent) unawaited(onPause());
       });
-      exitItem.addListener((event) {
-        if (event is MenuItemClickedEvent) {
-          unawaited(onExit());
-        }
-      });
-      autostartItem.addListener((event) {
-        if (event is MenuItemClickedEvent) {
-          unawaited(onToggleAutostart());
-        }
+      resumeItem.addListener((event) {
+        if (event is MenuItemClickedEvent) unawaited(onResume());
       });
       dataItem.addListener((event) {
-        if (event is MenuItemClickedEvent) {
-          unawaited(onOpenDataDir());
-        }
+        if (event is MenuItemClickedEvent) unawaited(onOpenDataDir());
+      });
+      exitItem.addListener((event) {
+        if (event is MenuItemClickedEvent) unawaited(onExit());
       });
 
-      menu.addItem(showItem);
+      menu.addItem(summaryItem);
       menu.addItem(pauseItem);
-      menu.addItem(autostartItem);
+      menu.addItem(resumeItem);
       menu.addItem(dataItem);
       menu.addSeparator();
       menu.addItem(exitItem);
@@ -160,25 +133,16 @@ class TrayService {
         throw StateError('托盘图标无法显示');
       }
 
-      // Double-clicking the icon is a convenient second way back to the
-      // window; the explicit menu item remains the primary path.
+      // 左键仍走今日速览，双击直接显示主窗口。
       trayIcon.addListener((event) {
         if (event is TrayIconClickedEvent) {
-          unawaited(onLeftClick());
+          unawaited(onTodaySummary());
         }
         if (event is TrayIconDoubleClickedEvent) {
           unawaited(onShowWindow());
         }
-        // 每次菜单弹出前按配置实读一次勾选态，和设置区开关同一来源。
-        if (event is MenuOpenedEvent) {
-          autostartItem.state = _autostartChecked()
-              ? MenuItemState.checked
-              : MenuItemState.unchecked;
-        }
       });
 
-      _pauseItem = pauseItem;
-      _autostartItem = autostartItem;
       _ready = true;
       return true;
     } catch (error, stackTrace) {
@@ -192,22 +156,20 @@ class TrayService {
     }
   }
 
-  /// Updates the menu label to match the in-memory pause state.
+  /// 暂停状态同步到托盘提示文字，主窗口顶部另有独立显示。
   void setPaused(bool paused) {
-    _pauseItem?.label = paused ? '继续记录' : '暂停记录';
+    if (_paused == paused) return;
+    _paused = paused;
+    _trayIcon?.setTooltip(_tooltip);
   }
 
-
-  /// 改完自启状态后立刻同步勾选态（菜单打开时还会再实读一次）。
-  void refreshAutostart() {
-    _autostartItem?.state = _autostartChecked()
-        ? MenuItemState.checked
-        : MenuItemState.unchecked;
+  String get _tooltip {
+    final parts = <String>[
+      if (_paused) '已暂停',
+      if (_silent) '静默运行中',
+    ];
+    return parts.isEmpty ? kAppName : '$kAppName（${parts.join('，')}）';
   }
-
-  bool _autostartChecked() => _autostartEnabled?.call() ?? false;
-
-  String get _tooltip => _silent ? '$kAppName（静默运行中）' : kAppName;
 
   /// 静默态切换时同步托盘提示。
   void setSilent(bool silent) {
@@ -223,14 +185,81 @@ class TrayService {
     _trayIcon?.setVisible(visible);
   }
 
-  /// 资源在磁盘上的真实路径；取不到返回空串。
-  static String _assetPath(String asset) {
-    if (asset.isEmpty) return '';
-    final exe = Platform.resolvedExecutable;
-    final separator = Platform.pathSeparator;
-    final dir = exe.substring(0, exe.lastIndexOf(separator));
-    return '$dir${separator}data${separator}flutter_assets'
-        '$separator${asset.replaceAll('/', separator)}';
+  /// 首选：rootBundle 取字节写到系统临时目录，把绝对路径交给图标加载；
+  /// 次选：exe 自身绝对路径；两级都失败返回 false，由调用方记 ERROR 并降级。
+  Future<bool> _setIcon(TrayIcon trayIcon, double scale) async {
+    final chosen = scale >= 1.5 ? 'tray_wenji_32.png' : 'tray_wenji_16.png';
+    const pairs = <(String asset, String name)>[
+      (kTrayIconAsset32, 'tray_wenji_32.png'),
+      (kTrayIconAsset16, 'tray_wenji_16.png'),
+    ];
+    for (final pair in pairs) {
+      try {
+        final data = await rootBundle.load(pair.$1);
+        final bytes = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+        final file = File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}${pair.$2}',
+        );
+        await file.writeAsBytes(bytes, flush: true);
+        _logIcon('rootBundle ${pair.$1} 落盘', file.path, bytes.length, 'ok');
+      } catch (error, stackTrace) {
+        _logIconError('rootBundle ${pair.$1}', error, stackTrace);
+      }
+    }
+
+    final tempFile = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}$chosen',
+    );
+    if (await _tryLoadIcon(trayIcon, tempFile.path)) return true;
+    if (await _tryLoadIcon(trayIcon, Platform.resolvedExecutable)) return true;
+    Logger.error('tray', '托盘图标三级全部失败，降级为无托盘运行');
+    return false;
+  }
+
+  /// 把绝对路径交给原生图标加载（tray_manager setIcon 的同一条底层路径）。
+  Future<bool> _tryLoadIcon(TrayIcon trayIcon, String path) async {
+    final exists = File(path).existsSync();
+    var bytes = -1;
+    if (exists) {
+      try {
+        bytes = File(path).lengthSync();
+      } catch (_) {
+        bytes = -1;
+      }
+    }
+    _logIcon('setIcon 前', path, bytes, 'exists=$exists');
+    try {
+      final image = Image.fromFile(path);
+      _logIcon('setIcon 后', path, bytes, '返回值=${image != null}');
+      if (image == null) {
+        Logger.warn('tray', 'setIcon 返回空图像 path=$path');
+        return false;
+      }
+      trayIcon.icon = image;
+      _loadedAsset = path.endsWith('.png') ? path : 'exe';
+      _loadedPath = path;
+      _loadedBytes = bytes;
+      return true;
+    } catch (error, stackTrace) {
+      _logIconError('setIcon path=$path', error, stackTrace);
+      return false;
+    }
+  }
+
+  void _logIcon(String stage, String path, int bytes, String result) {
+    final line =
+        '托盘图标 $stage path=$path exists=${File(path).existsSync()} '
+        'bytes=$bytes $result';
+    Logger.info('tray', line);
+    debugPrint('[TRAY] $line');
+  }
+
+  void _logIconError(String stage, Object error, StackTrace stackTrace) {
+    Logger.error('tray', '$stage 异常原文: $error', error, stackTrace);
+    debugPrint('[TRAY] $stage 异常原文: $error\n$stackTrace');
   }
 
   Future<void> dispose() async {
@@ -239,8 +268,6 @@ class TrayService {
 
   void _cleanup() {
     _ready = false;
-    _pauseItem = null;
-    _autostartItem = null;
 
     final trayIcon = _trayIcon;
     _trayIcon = null;

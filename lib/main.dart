@@ -1,11 +1,18 @@
 import 'dart:async';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode;
+import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart'
+    show FlutterError, PlatformDispatcher, ValueNotifier, kDebugMode;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 
+import 'crash_reporter.dart';
+import 'i18n.dart';
 import 'models.dart';
+import 'services/notification_service.dart';
 import 'services/record_store.dart';
 import 'services/recorder.dart';
 import 'services/single_instance.dart';
@@ -14,55 +21,190 @@ import 'services/window_service.dart';
 import 'services/win32_ffi.dart';
 import 'ui/home_page.dart';
 
+/// 固定 AppUserModelID，须与 setup.iss 的 [Icons] 段一致。
+const String _kAppUserModelId = '{C1F3A2E7-5B6D-4A8F-9E21-7D4C0B9A6F13}';
+
+void _setAppUserModelId() {
+  if (!Platform.isWindows) return;
+  try {
+    final shell32 = ffi.DynamicLibrary.open('shell32.dll');
+    final setId = shell32.lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<ffi.Uint16>),
+        int Function(ffi.Pointer<ffi.Uint16>)>(
+      'SetCurrentProcessExplicitAppUserModelID',
+    );
+    final ptr = _kAppUserModelId.toNativeUtf16().cast<ffi.Uint16>();
+    final hr = setId(ptr);
+    calloc.free(ptr);
+    if (hr < 0) Logger.warn('aumid', '设置 AppUserModelID 失败 hr=$hr');
+  } catch (error) {
+    Logger.warn('aumid', '设置 AppUserModelID 失败 $error');
+  }
+}
+
 Future<void> main() async {
   void logInit(int step, String text) =>
       Logger.info('init', 'step $step $text');
 
   logInit(1, 'WidgetsFlutterBinding.ensureInitialized');
   WidgetsFlutterBinding.ensureInitialized();
+  // 数据根目录全工程唯一来源：便携标记只在启动最早处判定一次。
+  final dataRoot = await AppPaths.initialize();
+  final portable = AppPaths.isPortable;
 
-  // 先拿到支持目录并初始化日志，后面的单实例判定才会写进日志文件。
-  logInit(2, 'getApplicationSupportDirectory');
-  final supportDir = await getApplicationSupportDirectory();
-  final store = RecordStore(supportDir);
+  _setAppUserModelId();
+  await NotificationService.setup();
+
+  // 全局快捷键 Ctrl+Alt+W：注册失败只记 WARN，不挡住启动。
+  void Function()? hotkeyShow;
+  try {
+    await HotKeyManager.instance.register(
+      HotKey(
+        identifier: 'wenji-show-window',
+        key: LogicalKeyboardKey.keyW,
+        modifiers: <HotKeyModifier>[
+          HotKeyModifier.control,
+          HotKeyModifier.alt,
+        ],
+      ),
+      keyDownHandler: (_) => hotkeyShow?.call(),
+    );
+  } catch (error) {
+    Logger.warn('hotkey', '注册 Ctrl+Alt+W 失败 $error');
+  }
+
+  // 三路未捕获异常共用 CrashReporter：Zone / FlutterError / PlatformDispatcher。
+  final navigatorKey = GlobalKey<NavigatorState>();
+  CrashReporter.instance.configure(navigatorKey: navigatorKey);
+  FlutterError.onError = (details) {
+    unawaited(
+      CrashReporter.instance.handle(
+        details.exception,
+        details.stack ?? StackTrace.empty,
+      ),
+    );
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    unawaited(CrashReporter.instance.handle(error, stack));
+    return true;
+  };
+
+  // 数据根目录来自全局单例；后面的单实例判定与日志都写进这里。
+  logInit(2, 'AppPaths.dataRoot');
+  final store = RecordStore(dataRoot);
   // 首启目录还不存在：先统一建好，再做任何文件打开或读取。
   logInit(3, 'ensureDirectoriesSync root/records/logs/avatars');
   store.ensureDirectoriesSync();
   logInit(4, 'Logger.init');
-  Logger.init(root: supportDir, verbose: kDebugMode);
-  Logger.info('main', '启动 supportPath=${supportDir.path}');
+  Logger.init(root: dataRoot, verbose: kDebugMode);
+  CrashReporter.instance.configure(
+    supportDir: dataRoot,
+    navigatorKey: navigatorKey,
+  );
+  Logger.info(
+    'main',
+    '启动 dataRoot=${dataRoot.path} portable=$portable',
+  );
 
   // 启动早期读一次配置：第二实例据此决定是否静默唤醒，主实例据此决定是否静默启动。
   logInit(5, 'loadConfig early');
   final earlyConfig = await store.loadConfig();
+  CrashReporter.instance.updateLanguage(
+    earlyConfig.lang,
+    Strings.fromId(earlyConfig.lang),
+  );
+
+  // 首次安装：安装器在可写数据目录留下空标记，强制回到引导页。
+  // 先查新路径；未命中再查 exe 旁旧路径并尝试迁移，迁移失败只记 WARN。
+  final pendingFile = File(
+    '${dataRoot.path}${Platform.pathSeparator}onboarding.pending',
+  );
+  final legacyPending = File(
+    '${File(Platform.resolvedExecutable).parent.path}'
+    '${Platform.pathSeparator}onboarding.pending',
+  );
+  if (!await pendingFile.exists() && await legacyPending.exists()) {
+    try {
+      final content = await legacyPending.readAsString();
+      await pendingFile.writeAsString(content, flush: true);
+    } catch (error) {
+      Logger.warn('main', '引导标记迁移失败 ${legacyPending.path} $error');
+    }
+    try {
+      await legacyPending.delete();
+    } catch (error) {
+      Logger.warn('main', '删除旧引导标记失败 ${legacyPending.path} $error');
+    }
+  }
+  if (await pendingFile.exists()) {
+    // 先删标记，成功才回写配置；删不掉就跳过本次重置，避免反复重置永久重弹。
+    var deleted = false;
+    try {
+      await pendingFile.delete();
+      deleted = true;
+    } catch (error) {
+      Logger.warn('main', '首启引导标记删除失败，跳过本次重置 $error');
+    }
+    if (deleted) {
+      try {
+        await store.saveConfig(
+          earlyConfig.copyWith(hasCompletedOnboarding: false),
+        );
+        Logger.info('main', '首启引导标记已消费并删除 ${pendingFile.path}');
+      } catch (error, stackTrace) {
+        // 标记已经删掉，失败也不恢复；下次启动不会再命中。
+        Logger.error(
+          'main',
+          '首启引导配置回写失败，不恢复标记文件 ${pendingFile.path}',
+          error,
+          stackTrace,
+        );
+      }
+    }
+  }
+  // 启动自检：数据目录/子目录、config.json、app.lock；失败走统一报告 UI。
+  final healthFailures = CrashReporter.instance.startupHealthCheck(dataRoot);
+  if (healthFailures.isNotEmpty) {
+    await CrashReporter.instance.handle(
+      StateError(healthFailures.join('; ')),
+      StackTrace.current,
+      titleOverride: CrashReporter.instance.healthTitle,
+    );
+  }
+
   // 静默依赖自启、隐藏托盘依赖静默；脏配置在这里夹回合法组合。
   final silentAtStart = earlyConfig.silentStart && earlyConfig.autostartEnabled;
   final hideTrayAtStart = earlyConfig.hideTrayIcon && silentAtStart;
 
   // The lock must be taken before any window or tray is created so a second
   // launch exits quietly instead of flashing a window.
+  // 回调在 window/tray 构造后才赋值：socket 唤醒路径不依赖托盘是否存在。
+  void Function()? showFromLauncher;
   logInit(6, 'SingleInstance.acquire');
-  final acquiredLock = await SingleInstance.acquire();
+  final acquiredLock = await SingleInstance.acquire(
+    onShow: () => showFromLauncher?.call(),
+  );
   logInit(7, 'acquire done held=${acquiredLock != null}');
   if (acquiredLock == null) {
-    Logger.warn('main', '已有实例在运行，退出本次启动');
-    // 隐藏托盘时再次运行 exe：用命名事件唤醒常驻实例显示窗口并恢复托盘。
-    final event = Win32Ffi.openShowEvent(kShowWindowEventName);
-    final signaled = Win32Ffi.setShowEvent(event);
-    Win32Ffi.closeEvent(event);
-    if (!hideTrayAtStart || !signaled) {
-      Win32Ffi.showInfoMessage(
-        '$kAppName 已在运行。请通过系统托盘图标打开主窗口。',
-      );
+    Logger.info('main', '已有实例在运行，发送 show 后退出');
+    final notified = await SingleInstance.notifyFirstInstance(dataRoot);
+    if (!notified) {
+      Logger.warn('main', '未能通知已有实例显示窗口，仍按单实例规则退出');
     }
     exit(0);
   }
   final singleInstance = acquiredLock;
 
-  // 旧版自启值名先迁到新值名，再做失效清理；迁不动只记 WARN，不挡住启动。
-  Autostart.migrateLegacy();
-  // 自启项指向的 exe 已经不在了就清掉，避免每次开机弹错误框。
-  Autostart.clearStale();
+  // 便携模式不写注册表：迁移与失效清理一并跳过。
+  if (!portable) {
+    // 旧版自启值名先迁到新值名，再做失效清理；迁不动只记 WARN，不挡住启动。
+    Autostart.migrateLegacy();
+    // 自启项指向的 exe 已经不在了就清掉，避免每次开机弹错误框。
+    Autostart.clearStale();
+  } else {
+    Logger.info('main', '便携模式：跳过注册表自启读写');
+  }
   final recorder = Recorder(store: store);
   debugPrint('[MAIN] Recorder 已构造');
   final windowService = WindowService();
@@ -70,27 +212,22 @@ Future<void> main() async {
   // 纯内存触发信号：托盘左键 -> HomePage 横幅，不写 config、不落盘。
   final bannerTrigger = ValueNotifier<int>(0);
   var exiting = false;
-  Timer? wakeTimer;
 
-  // 常驻实例poll命名事件；收到信号就显示主窗口并恢复托盘。
-  final showEvent = Win32Ffi.createShowEvent(kShowWindowEventName);
-  void startWakeWatcher() {
-    wakeTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (!Win32Ffi.isShowEventSignaled(showEvent)) return;
-      Win32Ffi.resetShowEvent(showEvent);
-      Logger.info('main', '收到唤醒事件，显示主窗口并恢复托盘');
-      unawaited(windowService.show());
-      trayService.setVisible(true);
+  // 第二实例发来 show：先显示并前置窗口（不依赖托盘），再尽力恢复托盘。
+  showFromLauncher = () {
+    Logger.info('main', '收到 show 命令，显示主窗口');
+    unawaited(windowService.showFromLauncher());
+    if (trayService.isReady && recorder.config.hideTrayIcon) {
       recorder.setHideTrayIcon(false);
+      trayService.setVisible(true);
       trayService.setSilent(recorder.config.silentStart);
-    });
-  }
+    }
+  };
+  hotkeyShow = () => showFromLauncher?.call();
 
   Future<void> exitApp() async {
     if (exiting) return;
     exiting = true;
-    wakeTimer?.cancel();
-    Win32Ffi.closeEvent(showEvent);
     // 先停采样，再拆托盘和窗口：退出过程中不再读原生状态。
     await recorder.close();
     // 先摘掉关闭拦截并解除 preventClose，再销毁窗口，避免关闭请求被
@@ -106,27 +243,29 @@ Future<void> main() async {
     exit(0);
   }
 
-  Future<void> togglePause() async {
-    final next = !recorder.isPaused;
-    recorder.setPaused(next);
-    trayService.setPaused(next);
+  Future<void> setPaused(bool value) async {
+    if (recorder.isPaused == value) return;
+    recorder.setPaused(value);
+    trayService.setPaused(value);
   }
 
-  /// 设置区与托盘菜单共用的自启切换入口，注册表与配置一起改。
+  Future<void> pauseRecording() => setPaused(true);
+  Future<void> resumeRecording() => setPaused(false);
+  Future<void> togglePause() => setPaused(!recorder.isPaused);
+
+  /// 设置区与引导页共用的自启切换入口。便携模式只改配置，不碰注册表。
   Future<void> setAutostart(bool enabled) async {
     recorder.setAutostart(enabled);
-    if (enabled) {
-      Autostart.enable();
-    } else {
-      Autostart.disable();
+    if (!portable) {
+      if (enabled) {
+        Autostart.enable();
+      } else {
+        Autostart.disable();
+      }
     }
-    trayService.refreshAutostart();
     trayService.setSilent(recorder.config.silentStart);
     trayService.setVisible(!recorder.config.hideTrayIcon);
   }
-
-  Future<void> toggleAutostart() =>
-      setAutostart(!recorder.config.autostartEnabled);
 
   Future<void> setSilentStart(bool enabled) async {
     recorder.setSilentStart(enabled);
@@ -139,11 +278,8 @@ Future<void> main() async {
   }
 
   Future<void> openDataDir() async {
-    final dir = Directory(
-      '${supportDir.path}${Platform.pathSeparator}$kRecordsDirName',
-    );
-    if (!await dir.exists()) await dir.create(recursive: true);
-    await Process.run('explorer.exe', <String>[dir.path]);
+    if (!await dataRoot.exists()) await dataRoot.create(recursive: true);
+    await Process.start('explorer.exe', <String>[dataRoot.path]);
   }
 
   Future<void> showTodaySummary() async {
@@ -157,54 +293,70 @@ Future<void> main() async {
   logInit(8, 'TrayService.initialize');
   final trayReady = await trayService.initialize(
     onShowWindow: windowService.show,
-    onTogglePause: togglePause,
-    onToggleAutostart: toggleAutostart,
+    onTodaySummary: showTodaySummary,
+    onPause: pauseRecording,
+    onResume: resumeRecording,
     onOpenDataDir: openDataDir,
-    onLeftClick: showTodaySummary,
     onExit: exitApp,
-    autostartEnabled: () => recorder.config.autostartEnabled,
+    isPaused: () => recorder.isPaused,
     silent: silentAtStart,
     visible: !hideTrayAtStart,
   );
 
   logInit(9, 'trayReady=$trayReady');
+  await CrashReporter.instance.recordTrayHealth(trayReady);
   // Close-to-tray is only safe when there is a tray icon to restore the
   // window from. Otherwise closing the window exits the app normally.
   logInit(10, 'WindowService.initialize');
   await windowService.initialize(
     preventClose: trayReady,
     onExitRequested: () => unawaited(exitApp()),
+    // 关窗到托盘前先落盘，避免隐藏期间累积的数据只在定时器到点才写。
+    onCloseToTray: () => unawaited(recorder.flushNow()),
     showOnStart: !silentAtStart,
+    title: Strings.fromId(recorder.config.lang).windowTitle,
   );
 
   logInit(11, 'Recorder.initialize');
   await recorder.initialize();
+  recorder.incrementLaunchCount();
+  recorder.setInstallAt(formatDateKey(DateTime.now()));
   logInit(12, 'Recorder.initialize done');
-  // 配置说开自启、注册表却没有时补写一次；默认配置下不会写注册表。
-  if (recorder.config.autostartEnabled && !Autostart.isEnabled()) {
+  // 配置说开自启、注册表却没有时补写一次；便携模式与默认配置都不写注册表。
+  if (!portable &&
+      recorder.config.autostartEnabled &&
+      !Autostart.isEnabled()) {
     Autostart.enable();
   }
-  startWakeWatcher();
   recorder.start();
 
   logInit(13, 'runApp');
-  runApp(
-    AiTimekeeperApp(
-      recorder: recorder,
-      trayAvailable: trayReady,
-      bannerTrigger: bannerTrigger,
-      onTogglePause: togglePause,
-      onAllowTarget: recorder.allowApp,
-      onExcludeTarget: recorder.excludeApp,
-      onUnexcludeTarget: recorder.unexcludeApp,
-      onExportCsv: recorder.exportCsv,
-      onAddWindowBinding: recorder.addWindowBinding,
-      onRemoveWindowBinding: recorder.removeWindowBindingAt,
-      onSetAutostart: setAutostart,
-      onSetSilentStart: setSilentStart,
-      onSetHideTrayIcon: setHideTrayIcon,
-      onExitApp: exitApp,
-    ),
+  runZonedGuarded(
+    () {
+      runApp(
+        AiTimekeeperApp(
+          recorder: recorder,
+          trayAvailable: trayReady,
+          portable: portable,
+          bannerTrigger: bannerTrigger,
+          onTogglePause: togglePause,
+          onAllowTarget: recorder.allowApp,
+          onExcludeTarget: recorder.excludeApp,
+          onUnexcludeTarget: recorder.unexcludeApp,
+          onExportCsv: recorder.exportCsv,
+          onAddWindowBinding: recorder.addWindowBinding,
+          onRemoveWindowBinding: recorder.removeWindowBindingAt,
+          onSetAutostart: setAutostart,
+          onSetSilentStart: setSilentStart,
+          onSetHideTrayIcon: setHideTrayIcon,
+          onExitApp: exitApp,
+          navigatorKey: navigatorKey,
+        ),
+      );
+    },
+    (error, stack) {
+      unawaited(CrashReporter.instance.handle(error, stack));
+    },
   );
 }
 
@@ -245,8 +397,10 @@ ThemeData _buildTheme(Brightness brightness) {
 class AiTimekeeperApp extends StatelessWidget {
   const AiTimekeeperApp({
     super.key,
+    required this.navigatorKey,
     required this.recorder,
     required this.trayAvailable,
+    required this.portable,
     required this.bannerTrigger,
     required this.onTogglePause,
     required this.onAllowTarget,
@@ -261,8 +415,10 @@ class AiTimekeeperApp extends StatelessWidget {
     required this.onExitApp,
   });
 
+  final GlobalKey<NavigatorState> navigatorKey;
   final Recorder recorder;
   final bool trayAvailable;
+  final bool portable;
   final ValueNotifier<int> bannerTrigger;
   final VoidCallback onTogglePause;
   final AppKeyAction onAllowTarget;
@@ -280,27 +436,32 @@ class AiTimekeeperApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: recorder,
-      builder: (context, _) => MaterialApp(
-        title: kAppName,
-        debugShowCheckedModeBanner: false,
-        theme: _buildTheme(Brightness.light),
-        darkTheme: _buildTheme(Brightness.dark),
-        themeMode: _themeModeOf(recorder.config.themeMode),
-        home: HomePage(
-          recorder: recorder,
-          trayAvailable: trayAvailable,
-          bannerTrigger: bannerTrigger,
-          onTogglePause: onTogglePause,
-          onAllowTarget: onAllowTarget,
-          onExcludeTarget: onExcludeTarget,
-          onUnexcludeTarget: onUnexcludeTarget,
-          onExportCsv: onExportCsv,
-          onAddWindowBinding: onAddWindowBinding,
-          onRemoveWindowBinding: onRemoveWindowBinding,
-          onSetAutostart: onSetAutostart,
-          onSetSilentStart: onSetSilentStart,
-          onSetHideTrayIcon: onSetHideTrayIcon,
-          onExitApp: onExitApp,
+      builder: (context, _) => AppLangScope(
+        lang: recorder.config.lang,
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          title: Strings.fromId(recorder.config.lang).windowTitle,
+          debugShowCheckedModeBanner: false,
+          theme: _buildTheme(Brightness.light),
+          darkTheme: _buildTheme(Brightness.dark),
+          themeMode: _themeModeOf(recorder.config.themeMode),
+          home: HomePage(
+            recorder: recorder,
+            trayAvailable: trayAvailable,
+            portable: portable,
+            bannerTrigger: bannerTrigger,
+            onTogglePause: onTogglePause,
+            onAllowTarget: onAllowTarget,
+            onExcludeTarget: onExcludeTarget,
+            onUnexcludeTarget: onUnexcludeTarget,
+            onExportCsv: onExportCsv,
+            onAddWindowBinding: onAddWindowBinding,
+            onRemoveWindowBinding: onRemoveWindowBinding,
+            onSetAutostart: onSetAutostart,
+            onSetSilentStart: onSetSilentStart,
+            onSetHideTrayIcon: onSetHideTrayIcon,
+            onExitApp: onExitApp,
+          ),
         ),
       ),
     );

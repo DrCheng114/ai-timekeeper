@@ -39,6 +39,9 @@ dependencies:
   path_provider: ^2.1.6
   window_manager: ^0.7.1
   tray_manager: 0.9.0
+  hotkey_manager: ^0.4.1
+  archive: ^4.7.1
+  local_notifier: ^0.1.6
 
 dev_dependencies:
   flutter_test:

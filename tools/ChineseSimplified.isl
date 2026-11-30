@@ -8,6 +8,8 @@
 ; Setup adds the periods automatically (appending a period would result in
 ; two periods being displayed).
 ;
+; Maintainer: Zhenghan Yang (Kira)
+; Email: 847320916@QQ.com
 ; Github: https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation
 ; Encoding: UTF-8
 ; Translation based on network resource

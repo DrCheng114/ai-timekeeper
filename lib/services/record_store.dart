@@ -179,6 +179,29 @@ class RecordStore {
     return (records: records, logs: logs);
   }
 
+  /// 按修改时间清理 logs 下早于 [days] 天的 app-*.log，单次最多 [maxFiles] 个。
+  /// 单个文件删除失败只记 WARN，不中断整轮清理。
+  Future<int> pruneLogsByMtime(int days, int maxFiles) async {
+    final dir = logsDirectory;
+    if (!await dir.exists()) return 0;
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    var removed = 0;
+    await for (final entity in dir.list()) {
+      if (removed >= maxFiles) break;
+      if (entity is! File) continue;
+      final name = entity.uri.pathSegments.last;
+      if (!name.startsWith(kLogFilePrefix) || !name.endsWith('.log')) continue;
+      try {
+        if (!(await entity.stat()).modified.isBefore(cutoff)) continue;
+        await entity.delete();
+        removed++;
+      } catch (error) {
+        Logger.warn('prune', '清理过期日志失败 $name $error');
+      }
+    }
+    return removed;
+  }
+
   Future<int> _pruneDirectory(
     Directory directory,
     int days,
@@ -245,8 +268,27 @@ class RecordStore {
         'silentStart',
         'hideTrayIcon',
         'tipRotationSec',
+        'lang',
+        'eggSelfViewShown',
+        'launchCount',
+        'settingsOpenCount',
+        'tipsShownCount',
+        'installAt',
+        'eggAuthorNoteShown',
+        'milestonesHit',
+        'eggFound',
+        'eggRevealed',
+        'eggNightOwlSeen',
+        'restRemindEnabled',
+        'restRemindMinutes',
+        'pomodoroEnabled',
+        'pomodoroMinutes',
+        'appAliases',
+        'dailyGoalMinutes',
       ];
-      if (newKeys.any((key) => !decoded.containsKey(key))) {
+      // lang 非法时 AppConfig 会回落 zhCN，这里同样回写一次。
+      final langNeedsWrite = decoded['lang'] != config.lang;
+      if (langNeedsWrite || newKeys.any((key) => !decoded.containsKey(key))) {
         await saveConfig(config);
         stdout.writeln('[CONFIG] 补齐缺失字段并回写');
       }

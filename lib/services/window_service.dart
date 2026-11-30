@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:window_manager/legacy.dart';
 
 import '../models.dart';
+import 'win32_ffi.dart';
 
 /// 主窗口：固定初始尺寸、居中、点关闭时隐藏到托盘。
 class WindowService with WindowListener {
@@ -19,6 +20,9 @@ class WindowService with WindowListener {
   /// 托盘不可用时，关窗就等于退出：先让调用方收尾再放手。
   VoidCallback? _onExitRequested;
 
+  /// 关窗隐藏到托盘前先落盘一次。
+  VoidCallback? _onCloseToTray;
+
   bool get isCloseToTrayEnabled => _preventClose;
 
   /// [preventClose] 只有在托盘创建成功后才为 true。
@@ -27,17 +31,20 @@ class WindowService with WindowListener {
   Future<void> initialize({
     required bool preventClose,
     VoidCallback? onExitRequested,
+    VoidCallback? onCloseToTray,
     bool showOnStart = true,
+    String title = kAppName,
   }) async {
     _onExitRequested = onExitRequested;
+    _onCloseToTray = onCloseToTray;
     if (_initialized) return;
     await windowManager.ensureInitialized();
 
-    const options = WindowOptions(
+    final options = WindowOptions(
       size: Size(kWindowWidth, kWindowHeight),
       minimumSize: Size(kWindowMinWidth, kWindowMinHeight),
       center: true,
-      title: kAppName,
+      title: title,
       backgroundColor: Color(0xFFF4F6FB),
     );
 
@@ -63,6 +70,7 @@ class WindowService with WindowListener {
   @override
   void onWindowClose() {
     if (_preventClose) {
+      _onCloseToTray?.call();
       unawaited(hide());
       return;
     }
@@ -81,6 +89,27 @@ class WindowService with WindowListener {
       await windowManager.focus();
     } catch (_) {
       // 窗口可能正在关闭。
+    }
+  }
+
+  /// 第二实例发来 show 时走这条路径：只认窗口，不读托盘状态。
+  ///
+  /// 先还原隐藏/最小化，再用 Win32 显示、短暂置顶取消置顶、前置聚焦，
+  /// 确保能从其它程序切回来。
+  Future<void> showFromLauncher() async {
+    try {
+      if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
+      await windowManager.show();
+    } catch (_) {
+      // 窗口可能正在关闭，仍尝试原生唤起。
+    }
+    Win32Ffi.bringWindowToFront(Win32Ffi.appWindowHandle());
+    try {
+      await windowManager.focus();
+    } catch (_) {
+      // 忽略。
     }
   }
 
