@@ -34,6 +34,8 @@ class TrayService {
   bool _silent = false;
   bool _visible = true;
   bool _paused = false;
+  // 桌宠（试行）默认关闭：托盘菜单里也不出现「切换桌宠」，避免误触。
+  bool _petTrialEnabled = false;
   Strings _strings = Strings.fromId('zhCN');
 
   bool get isReady => _ready;
@@ -56,9 +58,11 @@ class TrayService {
     Strings? strings,
     bool silent = false,
     bool visible = true,
+    bool petTrialEnabled = false,
   }) async {
     if (_ready) return true;
     if (strings != null) _strings = strings;
+    _petTrialEnabled = petTrialEnabled;
 
     try {
       final trayIcon = TrayIcon.create();
@@ -200,14 +204,17 @@ class TrayService {
     final pauseItem = item(_strings.trayPause, _onPause);
     final resumeItem = item(_strings.trayResume, _onResume);
     final dataItem = item(_strings.trayOpenData, _onOpenDataDir);
-    final petItem = item(_strings.trayPetMode, _onTogglePet);
+    // 试行开关关闭时不创建桌宠项；开启后才有入口。
+    final petItem = _petTrialEnabled
+        ? item(_strings.trayPetMode, _onTogglePet)
+        : null;
     final exitItem = item(_strings.trayExit, _onExit);
     if (summaryItem == null ||
         pauseItem == null ||
         resumeItem == null ||
         dataItem == null ||
-        petItem == null ||
-        exitItem == null) {
+        exitItem == null ||
+        (_petTrialEnabled && petItem == null)) {
       Logger.warn('tray', '重建菜单失败：菜单项创建不全');
       return;
     }
@@ -216,7 +223,7 @@ class TrayService {
     menu.addItem(pauseItem);
     menu.addItem(resumeItem);
     menu.addItem(dataItem);
-    menu.addItem(petItem);
+    if (petItem != null) menu.addItem(petItem);
     menu.addSeparator();
     menu.addItem(exitItem);
     trayIcon.setContextMenu(menu);
@@ -227,6 +234,14 @@ class TrayService {
   /// 界面语言切换后调用：用新文案重建菜单与提示，托盘无需重启。
   void updateStrings(Strings strings) {
     _strings = strings;
+    if (!_ready) return;
+    _buildMenu();
+  }
+
+  /// 桌宠（试行）开关变化：重建右键菜单，决定是否显示「切换桌宠」。
+  void setPetTrialEnabled(bool enabled) {
+    if (_petTrialEnabled == enabled) return;
+    _petTrialEnabled = enabled;
     if (!_ready) return;
     _buildMenu();
   }

@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.7.0+1
+version: 2.8.0+1
 
 environment:
   sdk: ^3.14.0
@@ -69,6 +69,9 @@ flutter:
     - assets/tray_32.png
     - assets/tray_16.png
     - assets/companions/
+    # 桌宠动作帧：Flutter 的目录声明不递归子目录，每个模板目录都要单独列。
+    # 新增动作模板时，把对应目录补到这里（与 pet_motions.dart 的 dir 一致）。
+    - assets/pet_motions/greet/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

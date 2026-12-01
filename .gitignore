@@ -52,3 +52,8 @@ windows/flutter/ephemeral/
 
 tmp/
 TASK*.md
+
+# 桌宠动作素材的中间产物（原始 MP4 / 抽帧预览）。
+# 真正入库的是 assets/pet_motions/ 下已处理的透明 PNG 帧序列。
+.tmp_pet_sample/
+.tmp_art/

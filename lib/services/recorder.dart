@@ -648,6 +648,25 @@ class Recorder extends ChangeNotifier {
     _applyConfig(_detector.config.copyWith(companionArtStyle: style));
   }
 
+  /// 桌宠（试行）总开关。默认关闭；关闭时桌宠窗口立即收起。
+  void setPetTrialEnabled(bool value) {
+    if (value == _detector.config.petTrialEnabled) return;
+    _applyConfig(_detector.config.copyWith(petTrialEnabled: value));
+  }
+
+  /// 选择桌宠动作模板；传 [kPetMotionAuto] 回到自动触发。
+  void setPetMotionId(String id) {
+    if (id == _detector.config.petMotionId) return;
+    _applyConfig(_detector.config.copyWith(petMotionId: id));
+  }
+
+  /// 往桌面加 / 移走一只桌宠（问记娘不可移除）。
+  void setPetRoster(String appKey, {required bool add}) {
+    final next = _detector.config.withPet(appKey, add: add);
+    if (identical(next, _detector.config)) return;
+    _applyConfig(next);
+  }
+
   /// 集卡首次迁移：解锁文件还不存在时，把已有历史记录里出现过的 AI 娘
   /// 静默解锁（不弹欢迎语），避免老用户升级后角色一夜之间全部消失。
   /// 之后严格只按运行期检测逐个解锁。

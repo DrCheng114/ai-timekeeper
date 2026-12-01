@@ -224,6 +224,11 @@ Future<void> main() async {
   var exiting = false;
 
   Future<void> togglePet() async {
+    // 桌宠（试行）默认关闭；总开关没打开时不切窗口，避免误触把主界面藏掉。
+    if (!recorder.config.petTrialEnabled) {
+      Logger.info('pet', '桌宠试行未开启，忽略切换请求');
+      return;
+    }
     final next = !petMode.value;
     final strings = Strings.fromId(recorder.config.lang);
     if (next) {
@@ -239,6 +244,28 @@ Future<void> main() async {
     petMode.value = next;
     if (!await windowService.isVisible()) await windowService.show();
     Logger.info('pet', '桌宠模式 ${next ? '开启' : '关闭'}');
+  }
+
+  /// 设置页「打开桌宠」按钮：只负责打开，已经是桌宠时不做任何事。
+  Future<void> openPet() async {
+    if (!recorder.config.petTrialEnabled || petMode.value) return;
+    await togglePet();
+  }
+
+  /// 设置页的桌宠总开关：关闭时顺手把已切到桌宠的窗口收回主界面。
+  /// 直接恢复窗口而不走 [togglePet]，因为那时总开关已经关了会被拦住。
+  Future<void> setPetTrialEnabled(bool enabled) async {
+    recorder.setPetTrialEnabled(enabled);
+    trayService.setPetTrialEnabled(enabled);
+    if (enabled || !petMode.value) return;
+    final strings = Strings.fromId(recorder.config.lang);
+    await windowService.exitPetMode(
+      layout: recorder.config.layout,
+      backgroundColor: AppPalette.forSkin(recorder.config.skin).background,
+      title: strings.windowTitle,
+    );
+    petMode.value = false;
+    if (!await windowService.isVisible()) await windowService.show();
   }
 
   // 第二实例发来 show：先显示并前置窗口（不依赖托盘），再尽力恢复托盘。
@@ -336,6 +363,7 @@ Future<void> main() async {
     strings: shellStrings,
     silent: silentAtStart,
     visible: !hideTrayAtStart,
+    petTrialEnabled: recorder.config.petTrialEnabled,
   );
 
   logInit(10, 'trayReady=$trayReady');
@@ -385,6 +413,7 @@ Future<void> main() async {
           bannerTrigger: bannerTrigger,
           petMode: petMode,
           onTogglePet: () => unawaited(togglePet()),
+          onOpenPet: () => unawaited(openPet()),
           onTogglePause: togglePause,
           onAllowTarget: recorder.allowApp,
           onExcludeTarget: recorder.excludeApp,
@@ -395,6 +424,7 @@ Future<void> main() async {
           onSetAutostart: setAutostart,
           onSetSilentStart: setSilentStart,
           onSetHideTrayIcon: setHideTrayIcon,
+          onSetPetTrial: (v) => unawaited(setPetTrialEnabled(v)),
           onExitApp: exitApp,
           navigatorKey: navigatorKey,
         ),
@@ -478,6 +508,7 @@ class AiTimekeeperApp extends StatelessWidget {
     required this.bannerTrigger,
     required this.petMode,
     required this.onTogglePet,
+    required this.onOpenPet,
     required this.onTogglePause,
     required this.onAllowTarget,
     required this.onExcludeTarget,
@@ -488,6 +519,7 @@ class AiTimekeeperApp extends StatelessWidget {
     required this.onSetAutostart,
     required this.onSetSilentStart,
     required this.onSetHideTrayIcon,
+    required this.onSetPetTrial,
     required this.onExitApp,
   });
 
@@ -498,6 +530,7 @@ class AiTimekeeperApp extends StatelessWidget {
   final ValueNotifier<int> bannerTrigger;
   final ValueNotifier<bool> petMode;
   final VoidCallback onTogglePet;
+  final VoidCallback onOpenPet;
   final VoidCallback onTogglePause;
   final AppKeyAction onAllowTarget;
   final AppKeyAction onExcludeTarget;
@@ -508,6 +541,7 @@ class AiTimekeeperApp extends StatelessWidget {
   final ValueChanged<bool> onSetAutostart;
   final ValueChanged<bool> onSetSilentStart;
   final ValueChanged<bool> onSetHideTrayIcon;
+  final ValueChanged<bool> onSetPetTrial;
   final VoidCallback onExitApp;
 
   @override
@@ -549,6 +583,8 @@ class AiTimekeeperApp extends StatelessWidget {
             onSetAutostart: onSetAutostart,
             onSetSilentStart: onSetSilentStart,
             onSetHideTrayIcon: onSetHideTrayIcon,
+            onSetPetTrial: onSetPetTrial,
+            onOpenPet: onOpenPet,
             onExitApp: onExitApp,
           ),
           ),

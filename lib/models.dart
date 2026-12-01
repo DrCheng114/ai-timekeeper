@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.7.0';
+const String kAppVersion = '2.8.0';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。
@@ -292,6 +292,24 @@ const String kCompanionsDirName = 'companions';
 /// 集卡解锁记录文件名，位于数据根目录下（不在 records/ 里，不会被 90 天清理误删）。
 /// 内容是已解锁的 appKey 字符串数组；问记娘不写入，永远默认解锁。
 const String kCompanionUnlockFileName = 'companions_unlocked.json';
+
+// ---------------------------------------------------------------------------
+// 桌宠（v2.8.0 试行）
+// ---------------------------------------------------------------------------
+
+/// 桌宠动作模板资源目录（assets/ 下）。帧序列是 AI 视频模型生成的原创素材，
+/// 项目代码只负责切帧播放，不生成任何动作。
+const String kPetMotionsDirName = 'pet_motions';
+
+/// 「自动触发」动作模板的 id：由桌宠按角色人设与当前状态自行挑选动作。
+const String kPetMotionAuto = 'auto';
+
+/// 同名桌宠最多同时存在几只，防止无限添加拖慢界面。
+const int kPetMaxCount = 4;
+
+/// 自动触发动作的间隔区间（秒），每次在区间内随机取值，避免几只同时动像机器人。
+const int kPetAutoMinSec = 18;
+const int kPetAutoMaxSec = 42;
 
 /// 自定义形象支持的扩展名，按优先级找第一个存在的文件。
 const List<String> kCompanionImageExts = <String>[
@@ -1361,6 +1379,9 @@ class AppConfig {
     this.webAiDetectionEnabled = true,
     this.companionEnabled = true,
     this.companionArtStyle = CompanionArtStyle.chibi,
+    this.petTrialEnabled = false,
+    this.petMotionId = kPetMotionAuto,
+    this.petRoster = const <String>[kCompanionHostId],
   });
 
   /// 缺字段的老配置按默认值补齐；越界值夹到合法区间。
@@ -1420,7 +1441,32 @@ class AppConfig {
       companionEnabled: json['companionEnabled'] != false,
       companionArtStyle:
           CompanionArtStyleId.fromId(json['companionArtStyle']),
+      petTrialEnabled: json['petTrialEnabled'] == true,
+      petMotionId: _stringValue(json['petMotionId']).isEmpty
+          ? kPetMotionAuto
+          : _stringValue(json['petMotionId']),
+      petRoster: _petRoster(json['petRoster']),
     );
+  }
+
+  /// 桌宠名册：只保留合法 appKey、去重、问记娘永远在首位，且不超过上限。
+  static List<String> _petRoster(Object? value) {
+    if (value is! List) return const <String>[kCompanionHostId];
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in value) {
+      final key = item.toString();
+      if (key.isEmpty || seen.contains(key)) continue;
+      // 客人必须是已定义的角色；问记娘单独处理，保证正主永不被挤掉。
+      if (key != kCompanionHostId && !kBuiltInAiApps.containsKey(key)) continue;
+      seen.add(key);
+      result.add(key);
+    }
+    // 正主不但要存在，还必须排在首位（老配置或手工改动过 config.json 时
+    // 顺序可能是乱的）。先移除再 insert(0)，且不受上限截断影响。
+    result.remove(kCompanionHostId);
+    result.insert(0, kCompanionHostId);
+    return result.take(kPetMaxCount).toList(growable: false);
   }
 
   /// 用户手动加入名单的 appKey，和内置名单一起决定“算不算 AI 应用”。
@@ -1499,6 +1545,16 @@ class AppConfig {
   /// AI 娘形象画风，默认 Q 版。
   final CompanionArtStyle companionArtStyle;
 
+  /// 桌宠（试行）总开关，默认**关闭**。开启后主窗口切成透明置顶窗，
+  /// 里面同时放若干只可独立拖动的桌宠。
+  final bool petTrialEnabled;
+
+  /// 当前选中的动作模板 id，[kPetMotionAuto] 表示自动按人设触发。
+  final String petMotionId;
+
+  /// 桌面上的桌宠名单（appKey）。问记娘恒在首位，不可移除。
+  final List<String> petRoster;
+
   /// 最终判定，优先级固定：排除 > 允许（自定义 + 内置）。
   bool isTracked(String appKey) {
     if (isExcluded(appKey)) return false;
@@ -1558,6 +1614,9 @@ class AppConfig {
     bool? webAiDetectionEnabled,
     bool? companionEnabled,
     CompanionArtStyle? companionArtStyle,
+    bool? petTrialEnabled,
+    String? petMotionId,
+    List<String>? petRoster,
   }) {
     return AppConfig(
       allowlist: allowlist ?? this.allowlist,
@@ -1595,7 +1654,28 @@ class AppConfig {
           webAiDetectionEnabled ?? this.webAiDetectionEnabled,
       companionEnabled: companionEnabled ?? this.companionEnabled,
       companionArtStyle: companionArtStyle ?? this.companionArtStyle,
+      petTrialEnabled: petTrialEnabled ?? this.petTrialEnabled,
+      petMotionId: petMotionId ?? this.petMotionId,
+      petRoster: petRoster ?? this.petRoster,
     );
+  }
+
+  /// 桌宠名册增删：问记娘（正主）永远保留、永远排第一，不允许移除。
+  /// 添加时只接受已定义的角色，且不超过 [kPetMaxCount]。
+  AppConfig withPet(String appKey, {required bool add}) {
+    final next = <String>[...petRoster];
+    if (add) {
+      if (appKey == kCompanionHostId ||
+          !kBuiltInAiApps.containsKey(appKey) ||
+          next.contains(appKey) ||
+          next.length >= kPetMaxCount) {
+        return this;
+      }
+      next.add(appKey);
+    } else {
+      if (appKey == kCompanionHostId || !next.remove(appKey)) return this;
+    }
+    return copyWith(petRoster: List<String>.unmodifiable(next));
   }
 
   /// 增删绑定，返回新配置；不改动其它字段。
@@ -1679,6 +1759,9 @@ class AppConfig {
     'webAiDetectionEnabled': webAiDetectionEnabled,
     'companionEnabled': companionEnabled,
     'companionArtStyle': companionArtStyle.id,
+    'petTrialEnabled': petTrialEnabled,
+    'petMotionId': petMotionId,
+    'petRoster': petRoster.toList(growable: false),
   };
 }
 

@@ -16,6 +16,7 @@ import '../services/backup_service.dart';
 import '../services/export_service.dart';
 import '../services/insights_service.dart';
 import '../services/notification_service.dart';
+import '../services/pet_motions.dart';
 import '../services/record_store.dart';
 import '../services/recorder.dart';
 import '../services/win32_ffi.dart';
@@ -53,6 +54,8 @@ class HomePage extends StatefulWidget {
     required this.onSetAutostart,
     required this.onSetSilentStart,
     required this.onSetHideTrayIcon,
+    required this.onSetPetTrial,
+    required this.onOpenPet,
     required this.onExitApp,
   });
 
@@ -70,6 +73,8 @@ class HomePage extends StatefulWidget {
   final ValueChanged<bool> onSetAutostart;
   final ValueChanged<bool> onSetSilentStart;
   final ValueChanged<bool> onSetHideTrayIcon;
+  final ValueChanged<bool> onSetPetTrial;
+  final VoidCallback onOpenPet;
   final VoidCallback onExitApp;
 
   @override
@@ -1764,6 +1769,11 @@ class _HomePageState extends State<HomePage> {
                     companionArtStyle: config.companionArtStyle,
                     onCompanionStyleChanged:
                         widget.recorder.setCompanionArtStyle,
+                    petTrialEnabled: config.petTrialEnabled,
+                    onPetTrialToggle: widget.onSetPetTrial,
+                    onOpenPet: widget.onOpenPet,
+                    petMotionId: config.petMotionId,
+                    onPetMotionChanged: widget.recorder.setPetMotionId,
                   ),
                   toLeft: false,
                 );
@@ -2607,7 +2617,9 @@ class _RangeSwitcher extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: range == value ? Colors.white : p.muted,
+                    // accent 在纯黑皮肤下是纯白，前景必须走语义色，
+                    // 否则选中态变成「白底白字」看不见（v2.4.2 同类问题）。
+                    color: range == value ? p.onAccent : p.muted,
                   ),
                 ),
               ),
@@ -3506,6 +3518,11 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
     required this.onCompanionToggle,
     required this.companionArtStyle,
     required this.onCompanionStyleChanged,
+    required this.petTrialEnabled,
+    required this.onPetTrialToggle,
+    required this.onOpenPet,
+    required this.petMotionId,
+    required this.onPetMotionChanged,
   });
 
   final OperationTarget? target;
@@ -3571,6 +3588,11 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final ValueChanged<bool> onCompanionToggle;
   final CompanionArtStyle companionArtStyle;
   final ValueChanged<CompanionArtStyle> onCompanionStyleChanged;
+  final bool petTrialEnabled;
+  final ValueChanged<bool> onPetTrialToggle;
+  final VoidCallback onOpenPet;
+  final String petMotionId;
+  final ValueChanged<String> onPetMotionChanged;
 
   /// 列出可见顶层窗口，选中后填好表单，确认即写入一条绑定。
   Future<void> _openBindingDialog(BuildContext context) async {
@@ -4008,6 +4030,66 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
             s.companionOriginalNotice,
             style: TextStyle(fontSize: 10, color: p.muted, height: 1.4),
           ),
+          const SizedBox(height: 12),
+          // ---- 桌宠（试行）：默认关闭 ----
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.petTrialEnabled,
+                style: const TextStyle(fontSize: 12)),
+            subtitle: Text(
+              s.petTrialEnabledHint,
+              style: TextStyle(fontSize: 10, color: p.muted, height: 1.35),
+            ),
+            value: petTrialEnabled,
+            onChanged: onPetTrialToggle,
+          ),
+          if (petTrialEnabled) ...<Widget>[
+            const SizedBox(height: 2),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: onOpenPet,
+                icon: const Icon(Icons.pets, size: 14),
+                label: Text(s.petOpenButton,
+                    style: const TextStyle(fontSize: 11)),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              s.petTrialSection,
+              style: TextStyle(fontSize: 11, color: p.muted),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                ChoiceChip(
+                  label: Text(s.petMotionAuto),
+                  selected: petMotionId == kPetMotionAuto,
+                  onSelected: (_) => onPetMotionChanged(kPetMotionAuto),
+                ),
+                for (final t in kPetMotionTemplates.where((e) => e.available))
+                  ChoiceChip(
+                    label: Text(s.petMotionName(t.nameKey)),
+                    selected: petMotionId == t.id,
+                    onSelected: (_) => onPetMotionChanged(t.id),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.petMotionNotice,
+              style: TextStyle(fontSize: 10, color: p.muted, height: 1.4),
+            ),
+          ],
           const SizedBox(height: 10),
           Text(
             s.settingLanguageSection,

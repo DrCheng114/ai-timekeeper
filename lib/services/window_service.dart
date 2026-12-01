@@ -82,10 +82,11 @@ class WindowService with WindowListener {
     await windowManager.setPreventClose(true);
   }
 
-  /// 桌宠模式的小窗尺寸。保留原生标题栏的可逆性由
-  /// setTitleBarStyle(TitleBarStyle.normal) 负责，不用不可逆的隐藏边框技巧。
-  static const Size _petSize = Size(216, 268);
-  static const Size _petMinSize = Size(190, 230);
+  /// 桌宠模式：单个透明置顶窗，里面同时放若干只可独立拖动的桌宠。
+  /// v2.8 起放宽尺寸以容纳多只（最多 [kPetMaxCount] 只，单只约 150 宽）。
+  /// 保留原生标题栏的可逆性由 setTitleBarStyle(TitleBarStyle.normal) 负责。
+  static const Size _petSize = Size(680, 420);
+  static const Size _petMinSize = Size(420, 320);
 
   /// 进入桌宠：小窗 + 置顶 + 透明底 + 右下角。
   /// 全过程 try/catch，任何一步失败都留在主界面，不影响计时。

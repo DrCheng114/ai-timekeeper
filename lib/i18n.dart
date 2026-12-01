@@ -461,6 +461,36 @@ class Strings {
     'petLinePaused2': <String>['计时停了，我还醒着。', '計時停了，我還醒著。', 'Tracking paused, I am still awake.'],
     'petLineIdle1': <String>['今天想先找谁聊？', '今天想先找誰聊？', 'Who do you want to talk to first?'],
     'petLineIdle2': <String>['点我一下，换个人陪你。', '點我一下，換個人陪你。', 'Tap me to switch companions.'],
+
+    // ---- 桌宠（v2.8.0 试行）：默认关闭，动作由视频模型生成 ----
+    'petTrialEnabled': <String>['桌宠（试行）', '桌寵（試行）', 'Desk pets (preview)'],
+    'petTrialEnabledHint': <String>['开启后可从托盘切换出透明置顶窗，里面同时放几只桌宠。默认关闭，不占用桌面。', '開啟後可從托盤切換出透明置頂窗，裡面同時放幾隻桌寵。預設關閉，不佔用桌面。', 'When on, the tray can switch to a transparent always-on-top window with several pets. Off by default.'],
+    'petTrialSection': <String>['动作模板', '動作模板', 'Motion templates'],
+    'petMotionAuto': <String>['自动（按人设触发）', '自動（依人設觸發）', 'Auto (by persona)'],
+    'petAutoHint': <String>['她会按自己的性子，隔一会儿做一个小动作。', '她會按自己的性子，隔一會兒做一個小動作。', 'She will do a little motion now and then, in keeping with her personality.'],
+    'petOpenButton': <String>['打开桌宠', '打開桌寵', 'Open desk pets'],
+    'petMotionComingSoon': <String>['制作中', '製作中', 'In production'],
+    'petNoMotion': <String>['这位的动作素材还在制作中，先静静陪着你。', '這位的動作素材還在製作中，先靜靜陪著你。', 'This companion\u2019s motion clip is still in production; she will sit still for now.'],
+    'petMenuMotion': <String>['切换动作模板', '切換動作模板', 'Choose a motion'],
+    'petMenuHide': <String>['隐藏这只', '隱藏這隻', 'Hide this one'],
+    'petMenuAdd': <String>['再加一只', '再加一隻', 'Add one more'],
+    'petMenuSwitch': <String>['换一位', '換一位', 'Switch companion'],
+    'petRosterFull': <String>['桌上最多同时放 4 只哦', '桌上最多同時放 4 隻哦', 'Up to 4 pets on the desk'],
+    'petNoCandidate': <String>['还没有解锁别的 AI 娘，先让问记娘陪着你吧。', '還沒有解鎖別的 AI 娘，先讓問記娘陪著你吧。', 'No other companions unlocked yet. Wenji will keep you company.'],
+    'petHiddenToast': <String>['她先回去了，随时可以再加回来。', '她先回去了，隨時可以再加回來。', 'She stepped away. You can add her back any time.'],
+    'petMotionNotice': <String>['动作由 AI 视频生成，本项目原创；试行版先上线一条样片。', '動作由 AI 影片生成，本專案原創；試行版先上線一條樣片。', 'Motions are AI-generated video frames, original to this project. One sample clip ships in this preview.'],
+
+    // 动作模板名称与说明（人设化的动作，不是程序化动画）
+    'petMotionGreet': <String>['轻轻打招呼', '輕輕打招呼', 'A gentle hello'],
+    'petMotionGreetHint': <String>['歪头、眨眼、抬手挥两下，再安静收回。', '歪頭、眨眼、抬手揮兩下，再安靜收回。', 'A head tilt, a blink, two small waves, then a quiet rest.'],
+    'petMotionStretch': <String>['伸个懒腰', '伸個懶腰', 'A little stretch'],
+    'petMotionStretchHint': <String>['适合活泼或刚睡醒的角色。', '適合活潑或剛睡醒的角色。', 'For lively companions or those just waking up.'],
+    'petMotionRead': <String>['翻翻记录', '翻翻紀錄', 'Reading the log'],
+    'petMotionReadHint': <String>['低头翻看今天记下的时间。', '低頭翻看今天記下的時間。', 'Looking down through the time logged today.'],
+    'petMotionCheer': <String>['为你加油', '為你加油', 'Cheering you on'],
+    'petMotionCheerHint': <String>['写得顺手时的小小得意。', '寫得順手時的小小得意。', 'A small proud cheer when things go well.'],
+    'petMotionDoze': <String>['打个盹', '打個盹', 'A quick doze'],
+    'petMotionDozeHint': <String>['你离开一会儿时，她会犯困。', '你離開一會兒時，她會犯困。', 'She gets sleepy when you step away.'],
   };
 
   String _t(String key) => _messages[key]![lang.index];
@@ -497,6 +527,26 @@ class Strings {
   String get petExit => _t('petExit');
   String get petSwitch => _t('petSwitch');
   String get petDragHint => _t('petDragHint');
+  String get petTrialEnabled => _t('petTrialEnabled');
+  String get petTrialEnabledHint => _t('petTrialEnabledHint');
+  String get petTrialSection => _t('petTrialSection');
+  String get petMotionAuto => _t('petMotionAuto');
+  String get petAutoHint => _t('petAutoHint');
+  String get petOpenButton => _t('petOpenButton');
+  String get petMotionComingSoon => _t('petMotionComingSoon');
+  String get petNoMotion => _t('petNoMotion');
+  String get petMenuMotion => _t('petMenuMotion');
+  String get petMenuHide => _t('petMenuHide');
+  String get petMenuAdd => _t('petMenuAdd');
+  String get petMenuSwitch => _t('petMenuSwitch');
+  String get petRosterFull => _t('petRosterFull');
+  String get petNoCandidate => _t('petNoCandidate');
+  String get petHiddenToast => _t('petHiddenToast');
+  String get petMotionNotice => _t('petMotionNotice');
+
+  /// 动作模板名称 / 说明：注册表里存的是文案 key，在这里按当前语言取。
+  String petMotionName(String nameKey) => _t(nameKey);
+  String petMotionHint(String hintKey) => _t(hintKey);
 
   /// 桌宠台词：[status] 为 Typing / Waiting / Away / Paused / Idle，
   /// [variant] 取 1 或 2，由小时与日期决定，避免每次重建都换话。
