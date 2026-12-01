@@ -111,6 +111,14 @@ class _HomePageState extends State<HomePage> {
   String get _currentTip =>
       _currentSpoken.text.isEmpty ? '' : _currentSpoken.formatted;
 
+  /// 语言切换后的兜底：候选池里若残留旧语言文本，按当前语言重新取同应用的贴士。
+  SpokenTip _localizeSpoken(SpokenTip tip, String lang) {
+    if (tip.text.isEmpty || tip.lang.isEmpty || tip.lang == lang) return tip;
+    final tips = tipsForApp(tip.appKey, lang, tip.speakerName);
+    final text = tips.isNotEmpty ? tips.first.text : genericTipsFor(lang).first;
+    return tip.withText(text).withLang(lang);
+  }
+
   /// 周/月视图的兜底刷新节流：数据来自磁盘，运行时不会自动跟着 tick 变化。
   DateTime? _lastRangeRefresh;
   int _loadToken = 0;
@@ -153,6 +161,7 @@ class _HomePageState extends State<HomePage> {
         appKey: 'generic',
         speakerName: tag,
         text: genericTipsFor(initLang).first,
+        lang: initLang,
       );
     }
     _resetTipsTimer();
@@ -208,6 +217,7 @@ class _HomePageState extends State<HomePage> {
             appKey: 'generic',
             speakerName: tag,
             text: genericTipsFor(lang).first,
+            lang: lang,
           )
         : picked;
     setState(() {
@@ -234,6 +244,7 @@ class _HomePageState extends State<HomePage> {
             appKey: 'generic',
             speakerName: s.tipsTagGeneric,
             text: s.milestoneText(value),
+            lang: config.lang,
           ));
       widget.recorder.markEggFound('4');
       widget.recorder.addMilestone(value);
@@ -280,20 +291,25 @@ class _HomePageState extends State<HomePage> {
           appKey;
       final name = localizedDisplayName(appKey, display, lang);
       for (final tip in tipsForApp(appKey, lang, name)) {
-        pool.add(SpokenTip(appKey: appKey, speakerName: name, text: tip.text));
+        pool.add(SpokenTip(
+            appKey: appKey, speakerName: name, text: tip.text, lang: lang));
       }
     }
 
     for (final text in generic) {
       pool.add(SpokenTip(
-          appKey: 'generic', speakerName: genericTag, text: text));
+          appKey: 'generic',
+          speakerName: genericTag,
+          text: text,
+          lang: lang));
     }
     if (today.inputMillis > 0 &&
         today.waitMillis / today.inputMillis > 1.5) {
       pool.add(SpokenTip(
           appKey: 'generic',
           speakerName: genericTag,
-          text: waitHeavyTip(lang)));
+          text: waitHeavyTip(lang),
+          lang: lang));
     }
     for (final app in today.apps.values) {
       if (app.totalMillis > 60 * 60 * 1000) {
@@ -301,6 +317,7 @@ class _HomePageState extends State<HomePage> {
           appKey: 'generic',
           speakerName: genericTag,
           text: longUseTip(lang, (app.totalMillis / 60000).round()),
+          lang: lang,
         ));
         break;
       }
@@ -324,6 +341,7 @@ class _HomePageState extends State<HomePage> {
               appKey: 'generic',
               speakerName: s.tipsTagGeneric,
               text: text,
+              lang: widget.recorder.config.lang,
             ));
       }
     };
@@ -1467,8 +1485,15 @@ class _HomePageState extends State<HomePage> {
                           appKey: 'generic',
                           speakerName: Strings.fromId(config.lang).tipsTagGeneric,
                           text: genericTipsFor(config.lang).first,
+                          lang: config.lang,
                         )
                       : picked;
+                }
+
+                // 语言切换后残留的旧语言贴士，在显示前按当前语言校正。
+                if (_currentSpoken.lang.isNotEmpty &&
+                    _currentSpoken.lang != config.lang) {
+                  _currentSpoken = _localizeSpoken(_currentSpoken, config.lang);
                 }
 
                 // 周/月数据来自磁盘，停在页面上不会跟着采样自动刷新。
@@ -1777,6 +1802,7 @@ class _HomePageState extends State<HomePage> {
               lang: widget.recorder.config.lang,
               onLangChanged: (value) {
                 widget.recorder.setLang(value);
+                _tipCandidateKey = null;
                 setState(() {});
               },
               skin: widget.recorder.config.skin,

@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.5.0';
+const String kAppVersion = '2.6.0';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。

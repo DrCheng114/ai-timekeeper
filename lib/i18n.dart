@@ -399,7 +399,7 @@ class Strings {
     'companionStyleSection': <String>['角色画风', '角色畫風', 'Art style'],
     'companionStyleChibi': <String>['Q 版', 'Q 版', 'Chibi'],
     'companionStyleAdult': <String>['正常比例', '正常比例', 'Full proportion'],
-    'companionOriginalNotice': <String>['AI 娘均为本项目原创程序化绘制，与各 AI 产品官方形象无关；自定义图片由用户自行提供。', 'AI 娘均為本專案原創程式化繪製，與各 AI 產品官方形象無關；自訂圖片由使用者自行提供。', 'All companions are original, code-drawn characters unrelated to any official AI product art; custom images are supplied by the user.'],
+    'companionOriginalNotice': <String>['AI 娘形象均为本项目原创绘制，与各 AI 产品官方形象无关；自定义图片由用户自行提供。', 'AI 娘形象均為本專案原創繪製，與各 AI 產品官方形象無關；自訂圖片由使用者自行提供。', 'All companion artwork is original to this project and unrelated to any official AI product art; custom images are supplied by the user.'],
     'companionLineHost': <String>['这些小贴士收好啦～', '這些小提示收好啦～', 'Here are some tips for you~'],
     'companionLineRelay': <String>['有位朋友托我带句话～', '有位朋友託我帶句話～', 'A friend asked me to pass this on~'],
     'companionLineProud': <String>['今天陪你最久的是我哦。', '今天陪你最久的是我喔。', 'I kept you company the longest today.'],

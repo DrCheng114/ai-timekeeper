@@ -1,9 +1,9 @@
-// 问记 v2.5 AI 娘：两版画风的程序化原创角色绘制层。
+// 问记 v2.6 AI 娘：内置原创立绘 + 纯代码兜底绘制层。
 //
-// 所有角色都由 CustomPainter 现画，不引入任何图片素材、不联网、不落盘。
+// 默认显示 assets/companions/ 下的原创图片资源（本项目自行生成，不联网、
+// 不落盘、不含第三方素材）；CustomPainter 只在资源缺失时兜底。
 // 用户可在数据目录 companions/ 放自己的图片覆盖（问记娘除外）。
-// 「正常比例」是端庄的半身立绘：圆领长袖、五官细致，与 Q 版只是头身比与
-// 五官精度不同，不含任何性化或挑逗设计。
+// 两版形象均为端庄设计：圆领长袖、五官细致，不含任何性化或挑逗设计。
 
 import 'dart:io';
 import 'dart:math' as math;
@@ -26,12 +26,16 @@ class SpokenTip {
     required this.appKey,
     required this.speakerName,
     required this.text,
+    this.lang = '',
   });
 
   /// 'generic' 或未知名单一律由问记娘代念。
   final String appKey;
   final String speakerName;
   final String text;
+
+  /// 生成这条贴士时的界面语言。语言切换后若仍残留旧语言文本，显示层据此校正。
+  final String lang;
 
   String get formatted => '[$speakerName] $text';
 
@@ -45,6 +49,14 @@ class SpokenTip {
         appKey: appKey,
         speakerName: speakerName,
         text: value,
+        lang: lang,
+      );
+
+  SpokenTip withLang(String value) => SpokenTip(
+        appKey: appKey,
+        speakerName: speakerName,
+        text: text,
+        lang: value,
       );
 }
 
@@ -1034,18 +1046,37 @@ class _CompanionPortraitState extends State<CompanionPortrait>
     super.dispose();
   }
 
-  Widget _builtIn(double t) => RepaintBoundary(
+  /// 资源缺失时才回落到的纯代码形象。
+  Widget _fallbackPaint() => RepaintBoundary(
         child: CustomPaint(
           painter: CompanionPainter(
             spec: widget.entry.spec,
             style: widget.style,
             mood: widget.mood,
             bond: widget.entry.bond,
-            t: t,
+            t: 0,
           ),
           size: Size(widget.width, widget.height),
         ),
       );
+
+  Widget _builtIn(double t) {
+    // 图片版保留极轻微的呼吸感，避免立绘显得死板。
+    final scale = 1.0 + 0.012 * math.sin(t * math.pi * 2);
+    return RepaintBoundary(
+      child: Transform.scale(
+        scale: scale,
+        child: Image.asset(
+          companionAssetFor(widget.entry.spec, widget.style),
+          width: widget.width,
+          height: widget.height,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => _fallbackPaint(),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1132,16 +1163,24 @@ class CompanionAvatar extends StatelessWidget {
   }
 
   Widget _paint() => RepaintBoundary(
-        child: CustomPaint(
-          painter: CompanionPainter(
-            spec: entry.spec,
-            style: style,
-            mood: mood,
-            bond: entry.bond,
-            t: 0,
-            decorations: false,
+        child: Image.asset(
+          companionAssetFor(entry.spec, style),
+          width: size,
+          height: size + 6,
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+          filterQuality: FilterQuality.low,
+          errorBuilder: (_, _, _) => CustomPaint(
+            painter: CompanionPainter(
+              spec: entry.spec,
+              style: style,
+              mood: mood,
+              bond: entry.bond,
+              t: 0,
+              decorations: false,
+            ),
+            size: Size(size, size + 6),
           ),
-          size: Size(size, size + 6),
         ),
       );
 }

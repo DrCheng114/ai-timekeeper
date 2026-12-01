@@ -1,6 +1,6 @@
 // 问记 v2.5 桌宠：把主窗口切成小尺寸置顶窗，只显示内置 AI 娘。
 //
-// 刻意不读 companions/ 里的用户自定义图片——桌宠只用代码绘制的原创形象。
+// 刻意不读 companions/ 里的用户自定义图片——桌宠只用内置原创立绘。
 // 零新依赖、不改 windows/ 原生侧；进出都通过 window_manager 的可逆 API。
 
 import 'package:material_ui/material_ui.dart';

@@ -2,11 +2,12 @@
 ///
 /// 纯 Dart：只吃 [DailyRecord] 列表，不碰 Flutter / 原生 / 网络 / 文件。
 ///
-/// 版权说明：这里定义的所有角色都是本项目用代码程序化绘制的**原创抽象
-/// 拟人形象**，只用配色暗示产品气质，不含任何厂商 Logo、官方角色、同人稿
+/// 版权说明：内置立绘是**本项目自行生成的原创图片**（assets/companions/），
+/// 只用配色与抽象几何点缀暗示产品气质，不含任何厂商 Logo、官方角色、同人稿
 /// 或第三方美术素材，与各家 AI 产品及其官方形象无关联、非官方、非授权衍生。
 /// 用户可在本机 `companions/` 目录放自己的图片覆盖（问记娘除外），那些图片
 /// 由用户自行负责权利，项目不内置、不打包、不上传、不分发。
+/// [CompanionPainter] 保留为图片资源缺失时的纯代码兜底，不再作为默认形象。
 library;
 
 import '../models.dart';
@@ -214,6 +215,21 @@ const Map<String, CompanionSpec> kCompanionSpecs = <String, CompanionSpec>{
     motif: CompanionMotif.twinStar,
   ),
 };
+
+/// 内置立绘分组：六套原创形象（Q 版 / 正常比例各一张），按品牌色系归类。
+/// 同组角色共用一张立绘，由名字、专属徽记与品牌色区分身份。
+String companionArtGroup(String appKey) => switch (appKey) {
+      kCompanionHostId || 'qwenwork' || 'trae' => 'violet',
+      'cherry studio' => 'rose',
+      'yuanbao' || 'yuewen' || 'claude' => 'amber',
+      'chatbox' || 'lm studio' || 'ollama' => 'slate',
+      'hailuo' || 'workbuddy' || 'metaso' || 'chatgpt' => 'teal',
+      _ => 'blue',
+    };
+
+/// 内置立绘资源路径；[CompanionArtStyle] 决定 Q 版还是正常比例。
+String companionAssetFor(CompanionSpec spec, CompanionArtStyle style) =>
+    'assets/companions/${companionArtGroup(spec.id)}_${style.id}.png';
 
 /// 累计使用时长 → 亲密度等级 1~5。只改头饰与光点，不改角色身份。
 int bondLevelFor(int totalMillis) {
