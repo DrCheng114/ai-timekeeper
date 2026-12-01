@@ -284,7 +284,36 @@ class Strings {
     'silentAutostartHint': <String>['静默启动需先开启开机自启；关闭自启会自动关闭静默与隐藏托盘。', '靜默啟動需先開啟開機自啟；關閉自啟會自動關閉靜默與隱藏托盤。', 'Silent start requires start at login; turning that off also disables silent start and the hidden tray.'],
     'hideTrayReopenHint': <String>['隐藏托盘后再次运行程序，即可显示主窗口并恢复托盘图标。', '隱藏托盤後再次執行程式，即可顯示主視窗並還原托盤圖示。', 'After hiding the tray, run wenji again to show the main window and restore the tray icon.'],
     'privacyOnlyAppName': <String>['只按软件名识别，不读取聊天内容，全部数据存在本机。', '只按軟體名稱識別，不讀取聊天內容，全部資料存在本機。', 'Only app names are used; chat content is never read and all data stays local.'],
-    'privacyBindingTitle': <String>['仅在你主动绑定窗口时读取标题，标题不会写入日志或记录文件。', '僅在你主動綁定視窗時讀取標題，標題不會寫入日誌或記錄檔。', 'Window titles are read only when you bind a window and are never written to logs or records.'],
+    'privacyBindingTitle': <String>['仅在你主动绑定窗口、或开启网页识别后的浏览器窗口才读取标题；标题只用于内存匹配，不会写入日志或记录文件。', '僅在你主動綁定視窗、或開啟網頁辨識後的瀏覽器視窗才讀取標題；標題僅用於記憶體比對，不會寫入日誌或記錄檔。', 'Titles are read only for windows you bind, or browser windows when web detection is on. Titles are matched in memory only and never written to logs or records.'],
+    'settingWebAiDetection': <String>['识别网页版 AI', '辨識網頁版 AI', 'Detect web AI'],
+    'hintWebAiDetection': <String>['在浏览器窗口按标题识别豆包、千问、DeepSeek 等网页版 AI；只读标题做匹配，不读网页内容。', '在瀏覽器視窗按標題辨識豆包、千問、DeepSeek 等網頁版 AI；只讀標題比對，不讀網頁內容。', 'Recognize web versions of Doubao, Qwen, DeepSeek, etc. by browser window title; titles are matched, page content is never read.'],
+    'annualReportEntry': <String>['年度报告', '年度報告', 'Annual report'],
+    'annualReportTitle': <String>['你的问记年度报告', '你的問記年度報告', 'Your wenji annual report'],
+    'annualLoading': <String>['正在整理这一年的记录…', '正在整理這一年的記錄…', 'Putting your year together...'],
+    'annualEmpty': <String>['这一年还没有足够的记录，先去 AI 应用里投入一些时间吧。', '這一年還沒有足夠的記錄，先去 AI 應用程式裡投入一些時間吧。', 'Not enough records yet this year. Spend some time in your AI apps first.'],
+    'annualTotalInput': <String>['累计输入', '累計輸入', 'Total input'],
+    'annualTotalWait': <String>['累计等待', '累計等待', 'Total waiting'],
+    'annualActiveDays': <String>['活跃天数', '活躍天數', 'Active days'],
+    'annualBestDay': <String>['最专注的一天', '最專注的一天', 'Most focused day'],
+    'annualAvgPerDay': <String>['日均输入', '日均輸入', 'Daily average'],
+    'annualInputRatio': <String>['输入占比', '輸入占比', 'Input share'],
+    'annualTopApps': <String>['最常用的 AI', '最常用的 AI', 'Top AI apps'],
+    'annualRank': <String>['高效时段', '高效時段', 'Peak hours'],
+    'annualBestHour': <String>['最高效的时段', '最高效的時段', 'Your peak hour'],
+    'annualBestWeekday': <String>['最高效的一天', '最高效的一天', 'Your peak weekday'],
+    'annualHourChart': <String>['各时段输入时长', '各時段輸入時長', 'Input by hour'],
+    'annualShareImage': <String>['保存分享图', '儲存分享圖', 'Save share image'],
+    'annualSaved': <String>['分享图已保存到导出目录', '分享圖已儲存到匯出目錄', 'Share image saved to the export folder'],
+    'annualWeekdays': <String>['周一', '週一', 'Mon'],
+    'annualWeekdays2': <String>['周二', '週二', 'Tue'],
+    'annualWeekdays3': <String>['周三', '週三', 'Wed'],
+    'annualWeekdays4': <String>['周四', '週四', 'Thu'],
+    'annualWeekdays5': <String>['周五', '週五', 'Fri'],
+    'annualWeekdays6': <String>['周六', '週六', 'Sat'],
+    'annualWeekdays7': <String>['周日', '週日', 'Sun'],
+    'annualCurrentStreak': <String>['当前连续', '當前連續', 'Current streak'],
+    'annualLongestStreak': <String>['最长连续', '最長連續', 'Longest streak'],
+    'annualStreakUnit': <String>['天', '天', 'days'],
     'privacyAvatarHint': <String>['形象图可选：把 typing/waiting/away/paused/idle.png 放进数据目录的 avatars 文件夹即可。', '形象圖可選：把 typing/waiting/away/paused/idle.png 放進資料目錄的 avatars 資料夾即可。', 'Optional avatars: place typing/waiting/away/paused/idle.png in the avatars folder of the data directory.'],
     'trayCloseHint': <String>['关闭窗口后仍在托盘运行；左键点击托盘看今日速览。', '關閉視窗後仍在托盤執行；左鍵點擊托盤看今日速覽。', 'Closing the window keeps wenji in the tray; left-click the tray icon for today at a glance.'],
     'guideTitle1': <String>['欢迎使用问记', '歡迎使用問記', 'Welcome to wenji'],
@@ -778,6 +807,38 @@ class Strings {
   String get hideTrayReopenHint => _t('hideTrayReopenHint');
   String get privacyOnlyAppName => _t('privacyOnlyAppName');
   String get privacyBindingTitle => _t('privacyBindingTitle');
+  String get settingWebAiDetection => _t('settingWebAiDetection');
+  String get hintWebAiDetection => _t('hintWebAiDetection');
+  String get annualReportEntry => _t('annualReportEntry');
+  String get annualReportTitle => _t('annualReportTitle');
+  String get annualLoading => _t('annualLoading');
+  String get annualEmpty => _t('annualEmpty');
+  String get annualTotalInput => _t('annualTotalInput');
+  String get annualTotalWait => _t('annualTotalWait');
+  String get annualActiveDays => _t('annualActiveDays');
+  String get annualBestDay => _t('annualBestDay');
+  String get annualAvgPerDay => _t('annualAvgPerDay');
+  String get annualInputRatio => _t('annualInputRatio');
+  String get annualTopApps => _t('annualTopApps');
+  String get annualRank => _t('annualRank');
+  String get annualBestHour => _t('annualBestHour');
+  String get annualBestWeekday => _t('annualBestWeekday');
+  String get annualHourChart => _t('annualHourChart');
+  String get annualShareImage => _t('annualShareImage');
+  String get annualSaved => _t('annualSaved');
+  String get annualCurrentStreak => _t('annualCurrentStreak');
+  String get annualLongestStreak => _t('annualLongestStreak');
+  String get annualStreakUnit => _t('annualStreakUnit');
+  String weekdayName(int w) => switch (w) {
+        1 => _t('annualWeekdays'),
+        2 => _t('annualWeekdays2'),
+        3 => _t('annualWeekdays3'),
+        4 => _t('annualWeekdays4'),
+        5 => _t('annualWeekdays5'),
+        6 => _t('annualWeekdays6'),
+        7 => _t('annualWeekdays7'),
+        _ => _t('annualWeekdays'),
+      };
   String get privacyAvatarHint => _t('privacyAvatarHint');
   String get trayCloseHint => _t('trayCloseHint');
   String get guideTitle1 => _t('guideTitle1');

@@ -18,6 +18,14 @@ class TrayService {
   TrayIcon? _trayIcon;
   bool _ready = false;
 
+  // 菜单回调留作字段，切换语言时要用新文案重建右键菜单。
+  // 左键单击/双击的回调只在 initialize 注册一次，不随菜单重建，无需存字段。
+  TrayCallback? _onTodaySummary;
+  TrayCallback? _onPause;
+  TrayCallback? _onResume;
+  TrayCallback? _onOpenDataDir;
+  TrayCallback? _onExit;
+
   /// 最终加载成功的资源名与磁盘路径，供自测报告读取。
   String _loadedAsset = '';
   String _loadedPath = '';
@@ -56,6 +64,11 @@ class TrayService {
         throw StateError('无法创建托盘图标');
       }
       _trayIcon = trayIcon;
+      _onTodaySummary = onTodaySummary;
+      _onPause = onPause;
+      _onResume = onResume;
+      _onOpenDataDir = onOpenDataDir;
+      _onExit = onExit;
       _paused = isPaused();
       _silent = silent;
       _visible = visible;
@@ -75,63 +88,7 @@ class TrayService {
         '[TRAY] scale=$scale icon asset=$_loadedAsset path=$_loadedPath bytes=$_loadedBytes',
       );
 
-      final menu = Menu.create();
-      if (menu == null) {
-        throw StateError('无法创建托盘菜单');
-      }
-
-      final summaryItem = MenuItem.createWithLabelAndType(
-        _strings.trayShowSummary,
-        MenuItemType.normal,
-      );
-      final pauseItem = MenuItem.createWithLabelAndType(
-        _strings.trayPause,
-        MenuItemType.normal,
-      );
-      final resumeItem = MenuItem.createWithLabelAndType(
-        _strings.trayResume,
-        MenuItemType.normal,
-      );
-      final dataItem = MenuItem.createWithLabelAndType(
-        _strings.trayOpenData,
-        MenuItemType.normal,
-      );
-      final exitItem = MenuItem.createWithLabelAndType(
-        _strings.trayExit,
-        MenuItemType.normal,
-      );
-      if (summaryItem == null ||
-          pauseItem == null ||
-          resumeItem == null ||
-          dataItem == null ||
-          exitItem == null) {
-        throw StateError('无法创建托盘菜单项');
-      }
-
-      summaryItem.addListener((event) {
-        if (event is MenuItemClickedEvent) unawaited(onTodaySummary());
-      });
-      pauseItem.addListener((event) {
-        if (event is MenuItemClickedEvent) unawaited(onPause());
-      });
-      resumeItem.addListener((event) {
-        if (event is MenuItemClickedEvent) unawaited(onResume());
-      });
-      dataItem.addListener((event) {
-        if (event is MenuItemClickedEvent) unawaited(onOpenDataDir());
-      });
-      exitItem.addListener((event) {
-        if (event is MenuItemClickedEvent) unawaited(onExit());
-      });
-
-      menu.addItem(summaryItem);
-      menu.addItem(pauseItem);
-      menu.addItem(resumeItem);
-      menu.addItem(dataItem);
-      menu.addSeparator();
-      menu.addItem(exitItem);
-
-      trayIcon.setContextMenu(menu);
+      _buildMenu();
       trayIcon.setContextMenuTrigger(ContextMenuTrigger.rightClicked);
       if (_visible && !trayIcon.setVisible(true)) {
         throw StateError('托盘图标无法显示');
@@ -158,6 +115,57 @@ class TrayService {
       _cleanup();
       return false;
     }
+  }
+
+  /// 按当前 [_strings] 重建右键菜单。初始化与语言切换都走这里。
+  void _buildMenu() {
+    final trayIcon = _trayIcon;
+    if (trayIcon == null) return;
+    final menu = Menu.create();
+    if (menu == null) {
+      Logger.warn('tray', '重建菜单失败：Menu.create 返回 null');
+      return;
+    }
+
+    MenuItem? item(String label, TrayCallback? callback) {
+      final created = MenuItem.createWithLabelAndType(label, MenuItemType.normal);
+      if (created == null || callback == null) return null;
+      created.addListener((event) {
+        if (event is MenuItemClickedEvent) unawaited(callback());
+      });
+      return created;
+    }
+
+    final summaryItem = item(_strings.trayShowSummary, _onTodaySummary);
+    final pauseItem = item(_strings.trayPause, _onPause);
+    final resumeItem = item(_strings.trayResume, _onResume);
+    final dataItem = item(_strings.trayOpenData, _onOpenDataDir);
+    final exitItem = item(_strings.trayExit, _onExit);
+    if (summaryItem == null ||
+        pauseItem == null ||
+        resumeItem == null ||
+        dataItem == null ||
+        exitItem == null) {
+      Logger.warn('tray', '重建菜单失败：菜单项创建不全');
+      return;
+    }
+
+    menu.addItem(summaryItem);
+    menu.addItem(pauseItem);
+    menu.addItem(resumeItem);
+    menu.addItem(dataItem);
+    menu.addSeparator();
+    menu.addItem(exitItem);
+    trayIcon.setContextMenu(menu);
+    // 菜单文案变了，tooltip 里的暂停/静默词也要一起更新。
+    trayIcon.setTooltip(_tooltip);
+  }
+
+  /// 界面语言切换后调用：用新文案重建菜单与提示，托盘无需重启。
+  void updateStrings(Strings strings) {
+    _strings = strings;
+    if (!_ready) return;
+    _buildMenu();
   }
 
   /// 暂停状态同步到托盘提示文字，主窗口顶部另有独立显示。

@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.2.1';
+const String kAppVersion = '2.3.0';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。
@@ -112,7 +112,12 @@ const int kPointerActivityPx = 30;
 // ---------------------------------------------------------------------------
 
 /// 有改动时，最多这么久落盘一次。
-const int kSaveIntervalMs = 15000;
+///
+/// 设为 5 秒而非更早的 15 秒：系统关机/注销时进程会被直接终止，拿不到
+/// WM_ENDSESSION，最坏会丢掉上次落盘之后的数据。缩短间隔把丢失窗口压到
+/// 5 秒内；单条日记录很小、原子写开销低，这个频率对磁盘无实质影响。
+/// 关窗到托盘、主动退出仍会额外强制 flush（见 recorder.flushNow / close）。
+const int kSaveIntervalMs = 5000;
 
 /// 自动快照：每 5 分钟检查一次，距上次落盘的输入增量超过 60 秒就立即落盘。
 const int kSnapshotCheckMs = 5 * 60 * 1000;
@@ -378,22 +383,30 @@ class BuiltInApp {
 
 /// 免翻墙即可使用的国内 AI 桌面客户端：appKey -> 展示名与 exe 别名。
 ///
-/// appKey 就是主 exe 基名，名单之外的进程一律不计时。这里没有 ChatGPT、
-/// Claude 之类需要特殊网络环境的软件，也没有 Cursor、Windsurf、Trae 这类
-/// 编辑器：在国内正常网络下用不上，装了也不会被计时。
+/// appKey 就是主 exe 基名，名单之外的进程一律不计时。名单收录国内常用 AI
+/// 客户端与 AI 原生 IDE（Trae），以及几个没有桌面端、只在网页识别里用到的
+/// appKey（见 [kWebAiTitleRules]）——它们的 exeBases 为空，不会被进程名命中。
+/// 别名来自各产品的实际 Windows 可执行文件名，会随版本变化，发现新别名直接
+/// 往对应 exeBases 里加即可，反查表会自动派生。
 const Map<String, BuiltInApp> kBuiltInAiApps = <String, BuiltInApp>{
   'doubao': BuiltInApp(displayName: '豆包', exeBases: <String>['doubao']),
-  'kimi': BuiltInApp(displayName: 'Kimi', exeBases: <String>['kimi']),
+  'kimi': BuiltInApp(
+    displayName: 'Kimi',
+    exeBases: <String>['kimi', 'kimi智能助手'],
+  ),
   'qwenwork': BuiltInApp(
     displayName: '通义千问',
-    exeBases: <String>['qwenwork', 'qianwen'],
+    exeBases: <String>['qwenwork', 'qianwen', 'qwen'],
   ),
   'ernie': BuiltInApp(
     displayName: '文心一言',
     exeBases: <String>['ernie', 'wenxin'],
   ),
   'yuanbao': BuiltInApp(displayName: '腾讯元宝', exeBases: <String>['yuanbao']),
-  'chatglm': BuiltInApp(displayName: '智谱清言', exeBases: <String>['chatglm']),
+  'chatglm': BuiltInApp(
+    displayName: '智谱清言',
+    exeBases: <String>['chatglm', 'glm', 'glmpc', 'zhipu'],
+  ),
   'metaso': BuiltInApp(displayName: '秘塔', exeBases: <String>['metaso']),
   'yuewen': BuiltInApp(displayName: '跃问', exeBases: <String>['yuewen']),
   'hailuo': BuiltInApp(displayName: '海螺', exeBases: <String>['hailuo']),
@@ -410,11 +423,35 @@ const Map<String, BuiltInApp> kBuiltInAiApps = <String, BuiltInApp>{
     displayName: 'Ollama',
     exeBases: <String>['ollama', 'ollama app'],
   ),
+  'workbuddy': BuiltInApp(
+    displayName: 'WorkBuddy',
+    exeBases: <String>['workbuddy'],
+  ),
+  'trae': BuiltInApp(
+    displayName: 'Trae',
+    exeBases: <String>[
+      'trae',
+      'traecode',
+      'trae cn',
+      'traecode cn',
+      'trae solo',
+      'trae work',
+      'traework',
+      'trae solo cn',
+      'trae work cn',
+      'traework cn',
+    ],
+  ),
   // DeepSeek Harness
   'dsh': BuiltInApp(
     displayName: 'DeepSeek Harness',
     exeBases: <String>['deepseek harness'],
   ),
+  // 以下无桌面端，只在网页标题匹配时用到；exeBases 为空不会被进程名命中。
+  'deepseek': BuiltInApp(displayName: 'DeepSeek', exeBases: <String>[]),
+  'chatgpt': BuiltInApp(displayName: 'ChatGPT', exeBases: <String>[]),
+  'claude': BuiltInApp(displayName: 'Claude', exeBases: <String>[]),
+  'gemini': BuiltInApp(displayName: 'Gemini', exeBases: <String>[]),
 };
 
 /// exe 基名 -> appKey 的反查表，全部由 [kBuiltInAiApps] 派生，不单独维护。
@@ -450,6 +487,71 @@ const Map<String, Map<String, String>> kTitleDisplayNames =
       'qwenwork': <String, String>{'deep research': '通义千问 · 深度研究'},
     };
 
+// ---------------------------------------------------------------------------
+// 网页端 AI 识别
+// ---------------------------------------------------------------------------
+
+/// 常见浏览器的 exe 基名。命中这些进程时才允许按窗口标题识别网页版 AI。
+///
+/// 只列浏览器外壳，不含 AI 客户端自带的 WebView（它们本就在内置名单里）。
+/// 收窄到这里是为了把「读标题」的可能范围压到最小：非浏览器窗口一概不读标题。
+const Set<String> kWebBrowsers = <String>{
+  'chrome',
+  'msedge',
+  'firefox',
+  'brave',
+  'opera',
+  'vivaldi',
+  'chrome_canary',
+  '360chrome',
+  'qqbrowser',
+  'sogouexplorer',
+};
+
+/// 网页标题关键字 -> appKey。全部小写，按标题片段匹配（contains）。
+///
+/// 每条关键字必须足够独特，避免把普通网页误判成 AI。顺序无关：取最长匹配的
+/// 一条，防止「通义千问」被更短的「千问」抢先命中。
+const Map<String, String> kWebAiTitleRules = <String, String>{
+  '通义千问': 'qwenwork',
+  'deepseek': 'deepseek',
+  'chatgpt': 'chatgpt',
+  'claude': 'claude',
+  'gemini': 'gemini',
+  '豆包': 'doubao',
+  'doubao': 'doubao',
+  'kimi': 'kimi',
+  '千问': 'qwenwork',
+  'qwen': 'qwenwork',
+  '智谱清言': 'chatglm',
+  'chatglm': 'chatglm',
+  '文心一言': 'ernie',
+  'ernie': 'ernie',
+  '腾讯元宝': 'yuanbao',
+  '秘塔': 'metaso',
+};
+
+/// 进程 appKey 是否是已知浏览器。
+bool isWebBrowser(String appKey) => kWebBrowsers.contains(appKey);
+
+/// 从网页标题里识别 AI 产品；识别不到返回 null。
+///
+/// 纯函数：只看传入的字符串，不碰原生。用「最长关键字优先」匹配，命中后
+/// 归一到内置 appKey，保证网页版与桌面端合并成同一行统计。
+String? webAiKeyFromTitle(String? title) {
+  if (title == null || title.isEmpty) return null;
+  final lower = title.toLowerCase();
+  String? best;
+  var bestLen = 0;
+  for (final entry in kWebAiTitleRules.entries) {
+    if (lower.contains(entry.key) && entry.key.length > bestLen) {
+      best = entry.value;
+      bestLen = entry.key.length;
+    }
+  }
+  return best;
+}
+
 /// 内置名单的产品名，按声明顺序拼成一行，给界面说明文字用。
 String get kBuiltInAppNames =>
     kBuiltInAiApps.values.map((app) => app.displayName).join('、');
@@ -468,7 +570,13 @@ const Map<String, String> _builtInAppNamesZhTW = <String, String>{
   'chatbox': 'Chatbox',
   'lm studio': 'LM Studio',
   'ollama': 'Ollama',
+  'workbuddy': 'WorkBuddy',
+  'trae': 'Trae',
   'dsh': 'DeepSeek Harness',
+  'deepseek': 'DeepSeek',
+  'chatgpt': 'ChatGPT',
+  'claude': 'Claude',
+  'gemini': 'Gemini',
 };
 
 const Map<String, String> _builtInAppNamesEn = <String, String>{
@@ -485,7 +593,13 @@ const Map<String, String> _builtInAppNamesEn = <String, String>{
   'chatbox': 'Chatbox',
   'lm studio': 'LM Studio',
   'ollama': 'Ollama',
+  'workbuddy': 'WorkBuddy',
+  'trae': 'Trae',
   'dsh': 'DeepSeek Harness',
+  'deepseek': 'DeepSeek',
+  'chatgpt': 'ChatGPT',
+  'claude': 'Claude',
+  'gemini': 'Gemini',
 };
 
 /// 按界面语言返回内置名单的产品名，顺序与 [kBuiltInAiApps] 一致。
@@ -1038,6 +1152,7 @@ class AppConfig {
     this.pomodoroMinutes = 25,
     this.appAliases = const <String, String>{},
     this.dailyGoalMinutes = 120,
+    this.webAiDetectionEnabled = true,
   });
 
   /// 缺字段的老配置按默认值补齐；越界值夹到合法区间。
@@ -1091,6 +1206,7 @@ class AppConfig {
       pomodoroMinutes: _clampInt(json['pomodoroMinutes'], 25, 10, 60),
       appAliases: _aliasMap(json['appAliases']),
       dailyGoalMinutes: _clampInt(json['dailyGoalMinutes'], 120, 30, 600),
+      webAiDetectionEnabled: json['webAiDetectionEnabled'] != false,
     );
   }
 
@@ -1155,6 +1271,9 @@ class AppConfig {
   /// 日均输入目标（分钟），30~600，默认 120。
   final int dailyGoalMinutes;
 
+  /// 是否识别浏览器里的网页版 AI（读标题匹配，不落盘）。默认开启。
+  final bool webAiDetectionEnabled;
+
   /// 最终判定，优先级固定：排除 > 允许（自定义 + 内置）。
   bool isTracked(String appKey) {
     if (isExcluded(appKey)) return false;
@@ -1209,6 +1328,7 @@ class AppConfig {
     int? pomodoroMinutes,
     Map<String, String>? appAliases,
     int? dailyGoalMinutes,
+    bool? webAiDetectionEnabled,
   }) {
     return AppConfig(
       allowlist: allowlist ?? this.allowlist,
@@ -1240,6 +1360,8 @@ class AppConfig {
       pomodoroMinutes: pomodoroMinutes ?? this.pomodoroMinutes,
       appAliases: appAliases ?? this.appAliases,
       dailyGoalMinutes: dailyGoalMinutes ?? this.dailyGoalMinutes,
+      webAiDetectionEnabled:
+          webAiDetectionEnabled ?? this.webAiDetectionEnabled,
     );
   }
 
@@ -1319,6 +1441,7 @@ class AppConfig {
     'pomodoroMinutes': pomodoroMinutes,
     'appAliases': appAliases,
     'dailyGoalMinutes': dailyGoalMinutes,
+    'webAiDetectionEnabled': webAiDetectionEnabled,
   };
 }
 

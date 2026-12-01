@@ -209,6 +209,9 @@ Future<void> main() async {
   debugPrint('[MAIN] Recorder 已构造');
   final windowService = WindowService();
   final trayService = TrayService();
+  // 语言切换时让托盘菜单/提示即时换文案，无需重启。
+  recorder.onLanguageChanged = (lang) =>
+      trayService.updateStrings(Strings.fromId(lang));
   // 纯内存触发信号：托盘左键 -> HomePage 横幅，不写 config、不落盘。
   final bannerTrigger = ValueNotifier<int>(0);
   var exiting = false;

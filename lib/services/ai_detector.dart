@@ -1,8 +1,9 @@
-/// AI 应用识别：只看进程名，不读窗口标题。
+/// AI 应用识别：桌面端看进程名，网页端在浏览器进程里按窗口标题匹配。
 ///
-/// 名单只有一份，放在 models.dart 的 [kBuiltInAiApps]；这里只做匹配：先把
-/// 进程名归一化成 appKey（小写 exe 基名，别名归到主名），再交给
-/// [AppConfig.isTracked] 判定。排除优先级最高，白名单外一律不判定。
+/// 名单只有一份，放在 models.dart 的 [kBuiltInAiApps]；这里只做匹配。
+/// 判定顺序：排除列表 -> 用户窗口绑定 -> 内置/自定义进程名单 -> 网页标题规则。
+/// 网页识别只对浏览器进程生效，且可用 [AppConfig.webAiDetectionEnabled] 关闭。
+/// 标题只用于内存匹配，绝不落盘或进日志。
 library;
 
 import '../models.dart';
@@ -54,8 +55,37 @@ class AiDetector {
       return DetectedApp(appKey: binding.appKey, displayName: binding.name);
     }
 
-    if (!_config.isTracked(appKey)) return null;
+    if (_config.isTracked(appKey)) {
+      return DetectedApp(appKey: appKey, displayName: displayNameFor(appKey));
+    }
 
-    return DetectedApp(appKey: appKey, displayName: displayNameFor(appKey));
+    // 网页端 AI：只有浏览器进程才允许按标题识别，且受开关控制。
+    // 标题由调用方在采样时读入，这里仍是纯函数、不碰原生。
+    if (_config.webAiDetectionEnabled && isWebBrowser(appKey)) {
+      final webKey = webAiKeyFromTitle(windowTitle);
+      if (webKey != null && !_config.isExcluded(webKey)) {
+        return DetectedApp(
+          appKey: webKey,
+          displayName: displayNameFor(webKey, windowTitle: windowTitle),
+        );
+      }
+    }
+
+    return null;
+  }
+
+  /// 采样时是否需要读窗口标题：有标题类绑定，或开启了网页识别且当前是浏览器。
+  ///
+  /// 用于把标题读取范围压到最小——非浏览器、无标题绑定时一次都不读。
+  bool needsWindowTitle(String? processName) {
+    if (processName == null || processName.isEmpty) return false;
+    if (_config.windowBindings.any(
+      (b) => b.isValid && b.type == WindowBindingType.title,
+    )) {
+      return true;
+    }
+    if (!_config.webAiDetectionEnabled) return false;
+    final appKey = appKeyForProcess(processName);
+    return appKey != null && isWebBrowser(appKey);
   }
 }

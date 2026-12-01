@@ -91,6 +91,9 @@ class Recorder extends ChangeNotifier {
   int _pomodoroSegment = 0;
   void Function(String message)? onReminder;
 
+  /// 界面语言切换后的外部通知（如托盘重建菜单）；由 main 注入。
+  void Function(String lang)? onLanguageChanged;
+
   // 最近一个非本程序的前台窗口。只记信息，不做存活检测，退出后也不清空。
   OperationTarget? _target;
   int _lastExternalHwnd = 0;
@@ -518,6 +521,7 @@ class Recorder extends ChangeNotifier {
   void setLang(String value) {
     if (value == _detector.config.lang) return;
     _applyConfig(_detector.config.copyWith(lang: value));
+    onLanguageChanged?.call(value);
   }
 
   // --- 彩蛋计数与标记 -----------------------------------------------------
@@ -597,6 +601,11 @@ class Recorder extends ChangeNotifier {
 
   void setDailyGoalMinutes(int value) => _applyConfig(
         _detector.config.copyWith(dailyGoalMinutes: value.clamp(30, 600)),
+      );
+
+  /// 网页端 AI 识别开关（读浏览器标题按白名单匹配，标题不落盘）。
+  void setWebAiDetectionEnabled(bool value) => _applyConfig(
+        _detector.config.copyWith(webAiDetectionEnabled: value),
       );
 
   void setAppAlias(String appKey, String name) {
@@ -898,12 +907,10 @@ class Recorder extends ChangeNotifier {
 
     final config = _detector.config;
 
-    // 标题只在存在标题类绑定时读一次用于匹配，既不落盘也不进日志。
+    // 标题只在「有标题类绑定」或「浏览器进程且开启网页识别」时读一次，
+    // 用于绑定匹配和网页端 AI 识别；既不落盘也不进日志。
     String? titleForBinding;
-    if (hwnd != 0 &&
-        config.windowBindings.any(
-          (b) => b.isValid && b.type == WindowBindingType.title,
-        )) {
+    if (hwnd != 0 && _detector.needsWindowTitle(processKey)) {
       titleForBinding = Win32Ffi.windowTitle(hwnd);
     }
 

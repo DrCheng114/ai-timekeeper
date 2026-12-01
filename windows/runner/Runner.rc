@@ -91,12 +91,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "DrCheng114" "\0"
             VALUE "FileDescription", "问记" "\0"
-            VALUE "FileVersion", "2.2.1" "\0"
+            VALUE "FileVersion", "2.3.0" "\0"
             VALUE "InternalName", "ai_timekeeper" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 DrCheng114" "\0"
             VALUE "OriginalFilename", "ai_timekeeper.exe" "\0"
             VALUE "ProductName", "问记" "\0"
-            VALUE "ProductVersion", "2.2.1" "\0"
+            VALUE "ProductVersion", "2.3.0" "\0"
         END
     END
     BLOCK "VarFileInfo"

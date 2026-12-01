@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
 import '../crash_reporter.dart';
 import '../egg_timeline.dart';
@@ -11,6 +13,7 @@ import '../models.dart';
 import '../usage_tips.dart';
 import '../services/backup_service.dart';
 import '../services/export_service.dart';
+import '../services/insights_service.dart';
 import '../services/notification_service.dart';
 import '../services/record_store.dart';
 import '../services/recorder.dart';
@@ -369,6 +372,103 @@ class _HomePageState extends State<HomePage> {
 
   Directory? get _dataRoot => widget.recorder.store?.root;
 
+  /// 年度报告入口：加载全年记录，算年报 + 效率洞察，展示并可导出分享图。
+  Future<void> _showAnnualReport() async {
+    final s = Strings.of(context);
+    final store = widget.recorder.store;
+    final nowYear = DateTime.now().year;
+    final boundaryKey = GlobalKey();
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.annualReportTitle),
+        content: SizedBox(
+          width: 460,
+          child: FutureBuilder<(AnnualReport, EfficiencyInsight)?>(
+            future: store == null
+                ? null
+                : _computeAnnual(store, nowYear),
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: Text(s.annualLoading)),
+                );
+              }
+              final data = snap.data;
+              if (data == null || data.$1.activeDays == 0) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: Text(s.annualEmpty)),
+                );
+              }
+              return SingleChildScrollView(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: _AnnualReportCard(
+                    report: data.$1,
+                    insight: data.$2,
+                    strings: s,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(s.close),
+          ),
+          TextButton(
+            onPressed: () => unawaited(_saveAnnualImage(boundaryKey, s)),
+            child: Text(s.annualShareImage),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<(AnnualReport, EfficiencyInsight)?> _computeAnnual(
+    RecordStore store,
+    int year,
+  ) async {
+    final range = await store.loadRange(
+      DateTime(year, 1, 1),
+      DateTime(year, 12, 31),
+    );
+    final report = InsightsService.annual(
+      range.days,
+      year: year,
+      lang: widget.recorder.config.lang,
+    );
+    final insight = InsightsService.efficiency(range.days);
+    return (report, insight);
+  }
+
+  Future<void> _saveAnnualImage(GlobalKey key, Strings s) async {
+    final root = _dataRoot;
+    if (root == null) return;
+    final boundary = key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return;
+    try {
+      final image = await boundary.toImage(pixelRatio: 2.0);
+      final byteData =
+          await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return;
+      final dir = ExportService.exportDir(root);
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}'
+        'wenji-annual-${DateTime.now().year}.png',
+      );
+      await file.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
+      if (mounted) _showSnack(context, s.annualSaved);
+    } catch (error) {
+      Logger.warn('annual', '导出分享图失败: $error');
+    }
+  }
+
   void _showExportPanel() {
     final s = Strings.of(context);
     showDialog<void>(
@@ -681,7 +781,7 @@ class _HomePageState extends State<HomePage> {
                 () {
                   final entry = kEggTimeline[i];
                   final showVersion =
-                      i == 0 || entry.$1 != kEggTimeline[i - 1].$1;
+                      i == 0 || entry.version != kEggTimeline[i - 1].version;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
@@ -690,7 +790,7 @@ class _HomePageState extends State<HomePage> {
                         SizedBox(
                           width: 48,
                           child: Text(
-                            showVersion ? entry.$1 : '',
+                            showVersion ? entry.version : '',
                             style: TextStyle(
                               fontSize: 12,
                               color: p.accent,
@@ -702,7 +802,7 @@ class _HomePageState extends State<HomePage> {
                         SizedBox(
                           width: 84,
                           child: Text(
-                            entry.$2,
+                            entry.date,
                             style: TextStyle(
                               fontSize: 12,
                               color: p.muted,
@@ -712,7 +812,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                         Expanded(
                           child: Text(
-                            entry.$3,
+                            entry.noteFor(widget.recorder.config.lang),
                             style: TextStyle(
                               fontSize: 12,
                               color: p.ink,
@@ -1485,6 +1585,7 @@ class _HomePageState extends State<HomePage> {
                         onBackup: _backup,
                         onRestore: _restore,
                         onAliases: _showAliases,
+                        onAnnualReport: _showAnnualReport,
                         restRemindEnabled: config.restRemindEnabled,
                         restRemindMinutes:
                             _restDraft ?? config.restRemindMinutes,
@@ -1512,6 +1613,10 @@ class _HomePageState extends State<HomePage> {
                           widget.recorder.setDailyGoalMinutes(value);
                           setState(() => _goalDraft = null);
                         },
+                        webAiDetectionEnabled:
+                            config.webAiDetectionEnabled,
+                        onWebAiDetectionToggle:
+                            widget.recorder.setWebAiDetectionEnabled,
                       ),
                       const SizedBox(height: 12),
                       _HeatmapCard(
@@ -2991,6 +3096,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
     required this.onBackup,
     required this.onRestore,
     required this.onAliases,
+    required this.onAnnualReport,
     required this.restRemindEnabled,
     required this.restRemindMinutes,
     required this.pomodoroEnabled,
@@ -3004,6 +3110,8 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
     required this.dailyGoalMinutes,
     required this.onGoalChanged,
     required this.onGoalMinutes,
+    required this.webAiDetectionEnabled,
+    required this.onWebAiDetectionToggle,
   });
 
   final OperationTarget? target;
@@ -3047,6 +3155,7 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final VoidCallback onBackup;
   final VoidCallback onRestore;
   final VoidCallback onAliases;
+  final VoidCallback onAnnualReport;
   final bool restRemindEnabled;
   final int restRemindMinutes;
   final bool pomodoroEnabled;
@@ -3060,6 +3169,8 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final int dailyGoalMinutes;
   final ValueChanged<double> onGoalChanged;
   final ValueChanged<int> onGoalMinutes;
+  final bool webAiDetectionEnabled;
+  final ValueChanged<bool> onWebAiDetectionToggle;
 
   /// 列出可见顶层窗口，选中后填好表单，确认即写入一条绑定。
   Future<void> _openBindingDialog(BuildContext context) async {
@@ -3297,6 +3408,11 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
             icon: Icons.label_outline,
             onPressed: onAliases,
           ),
+          _ActionButton(
+            label: s.annualReportEntry,
+            icon: Icons.bar_chart_outlined,
+            onPressed: onAnnualReport,
+          ),
           Divider(height: 22, thickness: 1, color: p.line),
           Text(
             s.settingWindowBinding,
@@ -3352,6 +3468,16 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
               ),
           ],
           const SizedBox(height: 7),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.settingWebAiDetection,
+                style: const TextStyle(fontSize: 12)),
+            subtitle: Text(s.hintWebAiDetection,
+                style: const TextStyle(fontSize: 10.5)),
+            value: webAiDetectionEnabled,
+            onChanged: (value) => onWebAiDetectionToggle(value),
+          ),
           _InfoLine(
             icon: Icons.privacy_tip_outlined,
             text: s.privacyBindingTitle,
@@ -4038,5 +4164,218 @@ class _EggTapDetectorState extends State<_EggTapDetector> {
           }
         },
         child: widget.child,
+      );
+}
+
+/// 年度报告卡片：数字摘要 + 常用应用排行 + 时段柱状图 + 连续打卡。
+///
+/// 放在 RepaintBoundary 里供「保存分享图」导出；只用语义色，浅深主题都可读。
+class _AnnualReportCard extends StatelessWidget {
+  const _AnnualReportCard({
+    required this.report,
+    required this.insight,
+    required this.strings,
+  });
+
+  final AnnualReport report;
+  final EfficiencyInsight insight;
+  final Strings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final maxHour = insight.hours.fold<int>(
+      0,
+      (m, h) => h.inputMillis > m ? h.inputMillis : m,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            '${report.year}',
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              color: p.accent,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            strings.annualReportTitle,
+            style: TextStyle(fontSize: 14, color: p.muted),
+          ),
+          const SizedBox(height: 16),
+          // 数字摘要：两列。
+          _statRow(p, <(String, String)>[
+            (strings.annualTotalInput, strings.duration(report.totalInputMillis)),
+            (strings.annualTotalWait, strings.duration(report.totalWaitMillis)),
+            (strings.annualActiveDays, '${report.activeDays}'),
+            (strings.annualAvgPerDay, strings.duration(report.dailyAverageMillis)),
+            (strings.annualBestDay, report.bestDay.isEmpty
+                ? '-'
+                : '${report.bestDay} · ${strings.duration(report.bestDayMillis)}'),
+            (strings.annualInputRatio, formatPercent(report.inputRatio)),
+          ]),
+          const SizedBox(height: 16),
+          // 连续打卡。
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.local_fire_department_outlined,
+                    size: 18, color: p.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${strings.annualCurrentStreak} ${report.currentStreak}'
+                    '${strings.annualStreakUnit} · '
+                    '${strings.annualLongestStreak} ${report.longestStreak}'
+                    '${strings.annualStreakUnit}',
+                    style: TextStyle(fontSize: 12, color: p.ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // 常用应用排行。
+          Text(
+            strings.annualTopApps,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: p.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final item in report.topApps)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      item.name,
+                      style: TextStyle(fontSize: 12, color: p.ink),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    strings.duration(item.millis),
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 14),
+          // 黄金时段。
+          Text(
+            strings.annualBestHour,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: p.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${strings.annualBestHour}: ${_hourLabel(insight.bestHour)} · '
+            '${strings.annualBestWeekday}: ${strings.weekdayName(insight.bestWeekday)}',
+            style: TextStyle(fontSize: 12, color: p.muted),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            strings.annualHourChart,
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 72,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                for (final h in insight.hours)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1),
+                      child: Container(
+                        height: maxHour == 0
+                            ? 2
+                            : 4 + 60 * (h.inputMillis / maxHour),
+                        decoration: BoxDecoration(
+                          color: h.hour == insight.bestHour
+                              ? p.accent
+                              : p.accent.withValues(alpha: 0.35),
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _hourLabel(int hour) =>
+      '${hour.toString().padLeft(2, '0')}:00';
+
+  Widget _statRow(AppPalette p, List<(String, String)> items) {
+    final rows = <Widget>[];
+    for (var i = 0; i < items.length; i += 2) {
+      final left = items[i];
+      final right = i + 1 < items.length ? items[i + 1] : null;
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: <Widget>[
+              Expanded(child: _stat(p, left.$1, left.$2)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: right == null
+                    ? const SizedBox.shrink()
+                    : _stat(p, right.$1, right.$2),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+
+  Widget _stat(AppPalette p, String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(label, style: TextStyle(fontSize: 10.5, color: p.muted)),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: p.ink,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       );
 }
