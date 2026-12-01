@@ -1,0 +1,2 @@
+# shell 脚本必须保持 LF：CRLF 会让 bash 把 \r 当成命令的一部分而报错
+*.sh text eol=lf
