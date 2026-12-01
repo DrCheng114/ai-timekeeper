@@ -34,18 +34,23 @@ class WindowService with WindowListener {
     VoidCallback? onCloseToTray,
     bool showOnStart = true,
     String title = kAppName,
+    AppLayout layout = AppLayout.landscape,
+    Color backgroundColor = const Color(0xFFF4F0FF),
   }) async {
     _onExitRequested = onExitRequested;
     _onCloseToTray = onCloseToTray;
     if (_initialized) return;
     await windowManager.ensureInitialized();
 
+    final (width, height) = layout.size;
+    final (minWidth, minHeight) = layout.minSize;
     final options = WindowOptions(
-      size: Size(kWindowWidth, kWindowHeight),
-      minimumSize: Size(kWindowMinWidth, kWindowMinHeight),
+      size: Size(width, height),
+      minimumSize: Size(minWidth, minHeight),
       center: true,
       title: title,
-      backgroundColor: Color(0xFFF4F6FB),
+      // 原生窗口底色：避免深色皮肤在 Flutter 首帧之前闪一下白屏。
+      backgroundColor: backgroundColor,
     );
 
     await windowManager.waitUntilReadyToShow(options, () async {
@@ -64,6 +69,20 @@ class WindowService with WindowListener {
       _preventClose = true;
       windowManager.addListener(this);
       await windowManager.setPreventClose(true);
+    }
+  }
+
+  /// 切换横/竖版时同步窗口尺寸与最小尺寸，并重新居中。
+  /// 用户手动拉过的窗口会回到该布局的默认尺寸，这是预期行为。
+  Future<void> applyLayout(AppLayout layout) async {
+    try {
+      final (minWidth, minHeight) = layout.minSize;
+      final (width, height) = layout.size;
+      await windowManager.setMinimumSize(Size(minWidth, minHeight));
+      await windowManager.setSize(Size(width, height));
+      await windowManager.center();
+    } catch (_) {
+      // 窗口正在关闭或尚未就绪时忽略，配置本身已经生效。
     }
   }
 

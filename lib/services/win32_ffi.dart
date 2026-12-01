@@ -79,6 +79,45 @@ typedef _GetWindowTextWDart = int Function(
   int nMaxCount,
 );
 
+/// GetClassNameW：读窗口类名，用来判定 Chromium / Gecko 浏览器外壳。
+typedef _GetClassNameWNative = Int32 Function(
+  IntPtr hWnd,
+  Pointer<Utf16> lpClassName,
+  Int32 nMaxCount,
+);
+typedef _GetClassNameWDart = int Function(
+  int hWnd,
+  Pointer<Utf16> lpClassName,
+  int nMaxCount,
+);
+
+/// 给窗口显式设置任务栏图标用的一组入口。
+typedef _GetModuleHandleWNative = IntPtr Function(Pointer<Utf16> lpModuleName);
+typedef _GetModuleHandleWDart = int Function(Pointer<Utf16> lpModuleName);
+typedef _LoadImageWNative = IntPtr Function(
+  IntPtr hInst,
+  Pointer<Utf16> name,
+  Uint32 type,
+  Int32 cx,
+  Int32 cy,
+  Uint32 fuLoad,
+);
+typedef _LoadImageWDart = int Function(
+  int hInst,
+  Pointer<Utf16> name,
+  int type,
+  int cx,
+  int cy,
+  int fuLoad,
+);
+typedef _SendMessageWNative = IntPtr Function(
+  IntPtr hWnd,
+  Uint32 msg,
+  IntPtr wParam,
+  IntPtr lParam,
+);
+typedef _SendMessageWDart = int Function(int hWnd, int msg, int wParam, int lParam);
+
 typedef _GetTickCount64Native = Uint64 Function();
 typedef _GetTickCount64Dart = int Function();
 
@@ -296,6 +335,16 @@ class Win32Ffi {
   /// 窗口标题缓冲区长度，单位是 UTF-16 字符。
   static const int _maxTitleChars = 512;
 
+  /// 窗口类名缓冲区长度，单位是 UTF-16 字符。
+  static const int _maxClassChars = 256;
+
+  /// 任务栏图标修复用的常量：资源 ID 来自 windows/runner/resource.h。
+  static const int _idiAppIcon = 101;
+  static const int _imageIcon = 1; // IMAGE_ICON
+  static const int _wmSetIcon = 0x0080;
+  static const int _iconSmall = 0; // ICON_SMALL
+  static const int _iconBig = 1; // ICON_BIG
+
   // cbSize 直接用 sizeOf<...>() 取结构体真实大小（实测 8）：加字段会立刻变成
   // 12 并让 GetLastInputInfo 返回 0，从而走失败分支，不会静默算错。
 
@@ -322,6 +371,22 @@ class Win32Ffi {
       .lookupFunction<_GetWindowTextWNative, _GetWindowTextWDart>(
         'GetWindowTextW',
       );
+
+  static final _GetClassNameWDart _getClassNameW = _user32
+      .lookupFunction<_GetClassNameWNative, _GetClassNameWDart>(
+        'GetClassNameW',
+      );
+
+  static final _GetModuleHandleWDart _getModuleHandleW = _kernel32
+      .lookupFunction<_GetModuleHandleWNative, _GetModuleHandleWDart>(
+        'GetModuleHandleW',
+      );
+
+  static final _LoadImageWDart _loadImageW = _user32
+      .lookupFunction<_LoadImageWNative, _LoadImageWDart>('LoadImageW');
+
+  static final _SendMessageWDart _sendMessageW = _user32
+      .lookupFunction<_SendMessageWNative, _SendMessageWDart>('SendMessageW');
 
   static final _OpenProcessDart _openProcessW = _kernel32
       .lookupFunction<_OpenProcessNative, _OpenProcessDart>('OpenProcess');
@@ -826,6 +891,58 @@ class Win32Ffi {
     } finally {
       calloc.free(buffer);
     }
+  }
+
+  /// 窗口类名；读不到或为空时返回 null。
+  ///
+  /// 类名只是窗口类型标识（例如 `Chrome_WidgetWin_1`），不含页面内容，
+  /// 用来把「读标题」的范围压到浏览器窗口，任何 Chromium 分支都覆盖。
+  static String? windowClassName(int hwnd) {
+    if (hwnd == 0) return null;
+    final buffer = calloc<Uint16>(_maxClassChars);
+    try {
+      final length =
+          _getClassNameW(hwnd, buffer.cast<Utf16>(), _maxClassChars);
+      if (length <= 0 || length > _maxClassChars) return null;
+      final name = buffer.cast<Utf16>().toDartString(length: length).trim();
+      return name.isEmpty ? null : name;
+    } catch (_) {
+      return null;
+    } finally {
+      calloc.free(buffer);
+    }
+  }
+
+  /// 给主窗口显式设置大/小图标，修任务栏图标显示为空白方块的问题。
+  ///
+  /// 窗口类只注册了 hIcon（大图标），没注册 hIconSm；任务栏取的是小图标。
+  /// 这里用 LoadImageW 按 16/32 尺寸从 exe 资源里取图标，再分别用
+  /// WM_SETICON 设 ICON_SMALL / ICON_BIG。要求 app_icon.ico 是标准 DIB
+  /// 格式（PNG 压缩条目 LoadImage/LoadIcon 读不出来）。
+  static bool applyWindowIcon() {
+    final hwnd = appWindowHandle();
+    if (hwnd == 0) return false;
+    final module = _getModuleHandleW(nullptr);
+    if (module == 0) return false;
+    final resource = Pointer<Utf16>.fromAddress(_idiAppIcon);
+    var applied = false;
+    for (final entry in <(int, int)>[
+      (_iconSmall, 16),
+      (_iconBig, 32),
+    ]) {
+      final icon = _loadImageW(
+        module,
+        resource,
+        _imageIcon,
+        entry.$2,
+        entry.$2,
+        0, // LR_DEFAULTCOLOR
+      );
+      if (icon == 0) continue;
+      _sendMessageW(hwnd, _wmSetIcon, entry.$1, icon);
+      applied = true;
+    }
+    return applied;
   }
 
   /// 枚举当前所有可见的顶层窗口。

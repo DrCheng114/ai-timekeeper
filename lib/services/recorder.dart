@@ -645,10 +645,26 @@ class Recorder extends ChangeNotifier {
     }
   }
 
-  /// 切换主题，立即落盘。
+  /// 切换主题（旧字段，v2.4 起外观由 [setSkin] 决定，保留避免旧调用失效）。
   void setThemeMode(AppThemeMode mode) {
     if (mode == _detector.config.themeMode) return;
     _applyConfig(_detector.config.copyWith(themeMode: mode));
+  }
+
+  /// 切换界面皮肤，立即落盘；外层 ListenableBuilder 会重建整棵 UI。
+  void setSkin(AppSkin skin) {
+    if (skin == _detector.config.skin) return;
+    _applyConfig(_detector.config.copyWith(skin: skin));
+  }
+
+  /// 布局变化后由 main 注入，用来同步窗口尺寸与最小尺寸。
+  void Function(AppLayout layout)? onLayoutChanged;
+
+  /// 切换主界面排布，立即落盘并通知窗口层调整尺寸。
+  void setLayout(AppLayout layout) {
+    if (layout == _detector.config.layout) return;
+    _applyConfig(_detector.config.copyWith(layout: layout));
+    onLayoutChanged?.call(layout);
   }
 
   /// 调整离开判定阈值（30~600 秒），立即生效并落盘。
@@ -907,14 +923,23 @@ class Recorder extends ChangeNotifier {
 
     final config = _detector.config;
 
-    // 标题只在「有标题类绑定」或「浏览器进程且开启网页识别」时读一次，
+    // 标题只在「有标题类绑定」或「浏览器窗口且开启网页识别」时读一次，
     // 用于绑定匹配和网页端 AI 识别；既不落盘也不进日志。
+    // 浏览器判定同时看窗口类名，覆盖没列进名单的 Chromium/Gecko 分支
+    // （Tabbit、夸克、Arc 等都是 Chrome_WidgetWin_1）。
+    final windowClass =
+        hwnd == 0 ? null : Win32Ffi.windowClassName(hwnd);
     String? titleForBinding;
-    if (hwnd != 0 && _detector.needsWindowTitle(processKey)) {
+    if (hwnd != 0 &&
+        _detector.needsWindowTitle(processKey, windowClass: windowClass)) {
       titleForBinding = Win32Ffi.windowTitle(hwnd);
     }
 
-    final detected = _detector.detect(processKey, windowTitle: titleForBinding);
+    final detected = _detector.detect(
+      processKey,
+      windowTitle: titleForBinding,
+      windowClass: windowClass,
+    );
 
     // 两个时间戳各走各的来源：键盘来自 16ms 轮询的按下状态，指针来自
     // 1 秒窗口内的累计位移，不再共用一个变量。

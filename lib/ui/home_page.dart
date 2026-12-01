@@ -18,124 +18,9 @@ import '../services/notification_service.dart';
 import '../services/record_store.dart';
 import '../services/recorder.dart';
 import '../services/win32_ffi.dart';
+import 'app_theme.dart';
 
-/// 全应用调色板：浅色/深色各一套，界面只读这里的语义色。
-@immutable
-class AppPalette extends ThemeExtension<AppPalette> {
-  const AppPalette({
-    required this.background,
-    required this.surface,
-    required this.ink,
-    required this.muted,
-    required this.line,
-    required this.input,
-    required this.wait,
-    required this.danger,
-    required this.track,
-    required this.accent,
-    required this.inverseSurface,
-    required this.inverseInk,
-  });
-
-  final Color background;
-  final Color surface;
-  final Color ink;
-  final Color muted;
-  final Color line;
-  final Color input;
-  final Color wait;
-  final Color danger;
-  final Color track;
-  final Color accent;
-  final Color inverseSurface;
-  final Color inverseInk;
-
-  static const AppPalette light = AppPalette(
-    background: Color(0xFFF4F6FB),
-    surface: Color(0xFFFFFFFF),
-    ink: Color(0xFF1F2430),
-    muted: Color(0xFF7A8499),
-    line: Color(0xFFE8EAF2),
-    input: Color(0xFF3B82F6),
-    wait: Color(0xFFF59E0B),
-    danger: Color(0xFFB42318),
-    track: Color(0xFFEEF0F6),
-    accent: Color(0xFF4F6BFF),
-    inverseSurface: Color(0xFF1F2430),
-    inverseInk: Color(0xFFFFFFFF),
-  );
-
-  static const AppPalette dark = AppPalette(
-    background: Color(0xFF15171C),
-    surface: Color(0xFF1E212A),
-    ink: Color(0xFFE8EAF2),
-    muted: Color(0xFF9AA3B5),
-    line: Color(0xFF2C303B),
-    input: Color(0xFF60A5FA),
-    wait: Color(0xFFFBBF24),
-    danger: Color(0xFFF87171),
-    track: Color(0xFF2A2E39),
-    accent: Color(0xFF6D82FF),
-    inverseSurface: Color(0xFFE8EAF2),
-    inverseInk: Color(0xFF15171C),
-  );
-
-  @override
-  AppPalette copyWith({
-    Color? background,
-    Color? surface,
-    Color? ink,
-    Color? muted,
-    Color? line,
-    Color? input,
-    Color? wait,
-    Color? danger,
-    Color? track,
-    Color? accent,
-    Color? inverseSurface,
-    Color? inverseInk,
-  }) {
-    return AppPalette(
-      background: background ?? this.background,
-      surface: surface ?? this.surface,
-      ink: ink ?? this.ink,
-      muted: muted ?? this.muted,
-      line: line ?? this.line,
-      input: input ?? this.input,
-      wait: wait ?? this.wait,
-      danger: danger ?? this.danger,
-      track: track ?? this.track,
-      accent: accent ?? this.accent,
-      inverseSurface: inverseSurface ?? this.inverseSurface,
-      inverseInk: inverseInk ?? this.inverseInk,
-    );
-  }
-
-  @override
-  AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
-    if (other is! AppPalette) return this;
-    Color mix(Color a, Color b) => Color.lerp(a, b, t) ?? a;
-    return AppPalette(
-      background: mix(background, other.background),
-      surface: mix(surface, other.surface),
-      ink: mix(ink, other.ink),
-      muted: mix(muted, other.muted),
-      line: mix(line, other.line),
-      input: mix(input, other.input),
-      wait: mix(wait, other.wait),
-      danger: mix(danger, other.danger),
-      track: mix(track, other.track),
-      accent: mix(accent, other.accent),
-      inverseSurface: mix(inverseSurface, other.inverseSurface),
-      inverseInk: mix(inverseInk, other.inverseInk),
-    );
-  }
-}
-
-extension AppPaletteContext on BuildContext {
-  AppPalette get palette =>
-      Theme.of(this).extension<AppPalette>() ?? AppPalette.light;
-}
+/// 调色板、渐变背景与装饰层统一放在 app_theme.dart。
 
 typedef AppKeyAction = void Function(String appKey);
 typedef CsvExporter = Future<String?> Function();
@@ -219,6 +104,10 @@ class _HomePageState extends State<HomePage> {
 
   // 年度热力图数据只在初始化时聚合一次，切换周期不重建。
   Map<String, int> _annualInput = const <String, int>{};
+
+  /// 最近 30 天每个 appKey 的累计毫秒，用来把「以前用过、今天还没用」的
+  /// 应用也纳入贴士候选池，避免用户刚打开软件时看不到自己应用的贴士。
+  Map<String, int> _recentAppMillis = const <String, int>{};
   int _prevWeekMillis = 0;
   int _daysAway = 0;
   int _lastTotalHours = 0;
@@ -289,7 +178,10 @@ class _HomePageState extends State<HomePage> {
       '轮播触发 at=${DateTime.now()} intervalSec=$intervalSec configSec=$configSec',
     );
     final picked = _pickTip();
-    final next = picked.isEmpty ? kGenericTips.first : picked;
+    // 兜底也要按当前语言取，避免英文界面弹出简体贴士。
+    final next = picked.isEmpty
+        ? genericTipsFor(widget.recorder.config.lang).first
+        : picked;
     setState(() => _currentTip = next);
     widget.recorder.incrementTipsShownCount();
     _checkMilestones();
@@ -323,21 +215,37 @@ class _HomePageState extends State<HomePage> {
     return source[math.Random().nextInt(source.length)];
   }
 
-  /// 候选池：今日 ≥10 分钟应用的贴士 + 全部通用贴士 + 数据派生贴士。
+  /// 候选池：今天用过的应用 + 最近 30 天用过的应用 + 通用贴士 + 数据派生。
+  ///
+  /// v2.4 起门槛从「今日满 10 分钟」降到「有记录就进池」，并用 [tipsForApp]
+  /// 给没有专属贴士的应用生成带应用名的通用贴士，保证任何用户都能看到
+  /// 自己正在用的那个 AI 的贴士。
   List<String> _buildTipCandidates(DailyRecord today, String lang) {
     final pool = <String>[];
-    final softTips = allSoftTipsFor(lang);
     final generic = genericTipsFor(lang);
     final genericTag = Strings.fromId(lang).tipsTagGeneric;
+
+    // appKey -> 当天毫秒；今天没用过但近 30 天用过的也补进来（记 0）。
+    final used = <String, int>{};
     for (final app in today.apps.values) {
-      if (app.totalMillis < 10 * 60 * 1000) continue;
-      final tips = softTips[app.appKey];
-      if (tips == null) continue;
-      final tag = builtInAppNameFor(app.appKey, lang);
-      for (final tip in tips) {
-        pool.add('[$tag] ${tip.text}');
+      if (app.totalMillis > 0) used[app.appKey] = app.totalMillis;
+    }
+    for (final key in _recentAppMillis.keys) {
+      used.putIfAbsent(key, () => 0);
+    }
+    final order = used.keys.toList()
+      ..sort((a, b) => (used[b] ?? 0).compareTo(used[a] ?? 0));
+
+    for (final appKey in order) {
+      final display = today.apps[appKey]?.displayName ??
+          widget.recorder.config.appAliases[appKey] ??
+          appKey;
+      final name = localizedDisplayName(appKey, display, lang);
+      for (final tip in tipsForApp(appKey, lang, name)) {
+        pool.add('[$name] ${tip.text}');
       }
     }
+
     for (final text in generic) {
       pool.add('[$genericTag] $text');
     }
@@ -1031,23 +939,37 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 「全部」面板：只列今日 ≥1 分钟的应用贴士，按用时降序分组，通用单列。
+  /// 「全部」面板：列出今天与最近 30 天用过的每个 AI 应用的贴士，
+  /// 按用时降序分组；没有专属贴士的应用用带名字的通用贴士兜底。
   void _showAllTips(BuildContext context) {
     final p = context.palette;
     final s = Strings.of(context);
-    final lang = widget.recorder.config.lang;
-    final allTips = usageTipsFor(lang);
-    final generic = genericTipsFor(lang);
-    final apps = widget.recorder.snapshot.today.apps.values
-        .where((app) => app.totalMillis >= 60 * 1000)
-        .toList()
-      ..sort((a, b) => b.totalMillis.compareTo(a.totalMillis));
-    final groups = <(String name, List<UsageTip> tips)>[];
-    for (final app in apps) {
-      final tips = allTips.where((tip) => tip.appKey == app.appKey).toList();
-      if (tips.isEmpty) continue;
-      groups.add((builtInAppNameFor(app.appKey, lang), tips));
+    final config = widget.recorder.config;
+    final lang = config.lang;
+    final todayApps = widget.recorder.snapshot.today.apps;
+
+    // 排序权重：今天用过的按今天时长，其余按最近 30 天时长。
+    final used = <String, int>{};
+    for (final app in todayApps.values) {
+      if (app.totalMillis > 0) used[app.appKey] = app.totalMillis;
     }
+    for (final entry in _recentAppMillis.entries) {
+      used.putIfAbsent(entry.key, () => entry.value);
+    }
+    final order = used.keys.toList()
+      ..sort((a, b) => (used[b] ?? 0).compareTo(used[a] ?? 0));
+
+    final groups = <(String name, List<UsageTip> tips)>[];
+    for (final appKey in order) {
+      final display = todayApps[appKey]?.displayName ??
+          config.appAliases[appKey] ??
+          appKey;
+      final name = localizedDisplayName(appKey, display, lang);
+      final tips = tipsForApp(appKey, lang, name);
+      if (tips.isEmpty) continue;
+      groups.add((name, tips));
+    }
+    final generic = genericTipsFor(lang);
     final heading = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w600,
@@ -1071,6 +993,14 @@ class _HomePageState extends State<HomePage> {
                 style: TextStyle(fontSize: 15, color: p.ink),
               ),
               const SizedBox(height: 8),
+              if (groups.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    s.tipsNoAppYet,
+                    style: TextStyle(fontSize: 12, height: 1.5, color: p.muted),
+                  ),
+                ),
               for (final group in groups) ...<Widget>[
                 Text(group.$1, style: heading),
                 const SizedBox(height: 8),
@@ -1268,10 +1198,22 @@ class _HomePageState extends State<HomePage> {
     final map = <String, int>{
       for (final day in year.days) day.date: day.inputMillis,
     };
+    // 最近 30 天各应用累计：贴士候选池据此覆盖「以前用过、今天还没用」的应用。
+    final recent = <String, int>{};
+    final cutoff = DateTime(now.year, now.month, now.day)
+        .subtract(const Duration(days: 29));
+    for (final day in year.days) {
+      final parsed = DateTime.tryParse(day.date);
+      if (parsed == null || parsed.isBefore(cutoff)) continue;
+      for (final app in day.apps.values) {
+        recent[app.appKey] = (recent[app.appKey] ?? 0) + app.totalMillis;
+      }
+    }
     final previous = await widget.recorder.loadPreviousWeek();
     if (!mounted) return;
     setState(() {
       _annualInput = map;
+      _recentAppMillis = recent;
       _prevWeekMillis = previous.total.inputMillis;
       _daysAway = _computeDaysAway(map, now);
       _lastTotalHours = map.values.fold<int>(
@@ -1353,301 +1295,372 @@ class _HomePageState extends State<HomePage> {
       );
   }
 
+  /// 卡片之间统一插 12px 间隔，横竖版共用。
+  static List<Widget> _withGaps(List<Widget> cards) {
+    final out = <Widget>[];
+    for (final card in cards) {
+      if (out.isNotEmpty) out.add(const SizedBox(height: 12));
+      out.add(card);
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final s = Strings.of(context);
-    return Stack(
-      children: <Widget>[
-        Scaffold(
-      backgroundColor: p.background,
-      body: ListenableBuilder(
-        listenable: widget.recorder,
-        builder: (context, _) {
-          final snapshot = widget.recorder.snapshot;
-          final isPaused = widget.recorder.isPaused;
-          final config = widget.recorder.config;
+    return SkinBackdrop(
+      child: Stack(
+        children: <Widget>[
+          Scaffold(
+            backgroundColor: Colors.transparent,
+            body: ListenableBuilder(
+              listenable: widget.recorder,
+              builder: (context, _) {
+                final snapshot = widget.recorder.snapshot;
+                final isPaused = widget.recorder.isPaused;
+                final config = widget.recorder.config;
 
-          final total = _range == StatsRange.today
-              ? snapshot.today
-              : (_rangeData?.total ?? DailyRecord.empty());
-          final days = _range == StatsRange.today
-              ? <DailyRecord>[snapshot.today]
-              : (_rangeData?.days ?? <DailyRecord>[]);
+                final total = _range == StatsRange.today
+                    ? snapshot.today
+                    : (_rangeData?.total ?? DailyRecord.empty());
+                final days = _range == StatsRange.today
+                    ? <DailyRecord>[snapshot.today]
+                    : (_rangeData?.days ?? <DailyRecord>[]);
 
-          final typingValue =
-              _typingDraft ?? config.typingThresholdMs.toDouble();
-          final awayValue = _awayDraft ?? (config.awayThresholdMs / 1000);
-          final status = isPaused ? TrackingStatus.paused : snapshot.status;
+                final typingValue =
+                    _typingDraft ?? config.typingThresholdMs.toDouble();
+                final awayValue = _awayDraft ?? (config.awayThresholdMs / 1000);
+                final status = isPaused ? TrackingStatus.paused : snapshot.status;
 
-          // 候选池在数据派生条件变化时重建；build 不碰贴士文字。
-          // 签名必须覆盖 _buildTipCandidates 用到的全部条件，否则
-          // waitHeavy / longUse 两类贴士无法在条件跨阈值时加入或移除。
-          final crossingApps = snapshot.today.apps.values
-              .where((app) => app.totalMillis >= 10 * 60 * 1000)
-              .map((app) => app.appKey)
-              .toList()
-            ..sort();
-          final todayRecord = snapshot.today;
-          final waitHeavy =
-              todayRecord.inputMillis > 0 &&
-              todayRecord.waitMillis / todayRecord.inputMillis > 1.5;
-          final hasLongUseApp = todayRecord.apps.values.any(
-            (app) => app.totalMillis > 60 * 60 * 1000,
-          );
-          final tipSignature =
-              '${config.lang}|${crossingApps.join(',')}|$waitHeavy|$hasLongUseApp';
-          if (tipSignature != _tipCandidateKey) {
-            _tipCandidateKey = tipSignature;
-            _tipCandidates = _buildTipCandidates(snapshot.today, config.lang);
-            final picked = _pickTip();
-            _currentTip = picked.isEmpty
-                ? genericTipsFor(config.lang).first
-                : picked;
-          }
-
-          // 周/月数据来自磁盘，停在页面上不会跟着采样自动刷新；每 10 秒兜底重载一次。
-          if (_range != StatsRange.today) {
-            final now = DateTime.now();
-            final last = _lastRangeRefresh;
-            if (!_loading &&
-                (last == null || now.difference(last).inSeconds >= 10)) {
-              _lastRangeRefresh = now;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _range != StatsRange.today) {
-                  unawaited(_reload());
+                // 候选池在数据派生条件变化时重建；build 不碰贴士文字。
+                // 签名必须覆盖 _buildTipCandidates 用到的全部条件（含最近
+                // 30 天用过的应用），否则贴士池不会在条件变化时刷新。
+                final usedKeys = <String>{
+                  ...snapshot.today.apps.values
+                      .where((app) => app.totalMillis > 0)
+                      .map((app) => app.appKey),
+                  ..._recentAppMillis.keys,
+                }.toList()
+                  ..sort();
+                final todayRecord = snapshot.today;
+                final waitHeavy =
+                    todayRecord.inputMillis > 0 &&
+                    todayRecord.waitMillis / todayRecord.inputMillis > 1.5;
+                final hasLongUseApp = todayRecord.apps.values.any(
+                  (app) => app.totalMillis > 60 * 60 * 1000,
+                );
+                final tipSignature =
+                    '${config.lang}|${usedKeys.join(',')}|$waitHeavy|$hasLongUseApp';
+                if (tipSignature != _tipCandidateKey) {
+                  _tipCandidateKey = tipSignature;
+                  _tipCandidates = _buildTipCandidates(snapshot.today, config.lang);
+                  final picked = _pickTip();
+                  _currentTip = picked.isEmpty
+                      ? genericTipsFor(config.lang).first
+                      : picked;
                 }
-              });
-            }
-          }
 
-          return Column(
-            children: <Widget>[
-              if (_bannerVisible)
-                _SummaryBanner(
-                  key: ValueKey<int>(_bannerEpoch),
-                  lines: <String>[
-                    '${s.bannerInput}${formatMinuteSecond(snapshot.today.inputMillis)}',
-                    '${s.bannerWait}${formatMinuteSecond(snapshot.today.waitMillis)}',
-                    '${s.bannerTotal}${formatMinuteSecond(snapshot.today.totalMillis)}',
-                  ],
-                  onDismiss: _dismissBanner,
-                ),
-              AnimatedOpacity(
-                opacity: _startupBannerVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 400),
-                child: _startupBannerVisible
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                        child: Text(
-                          s.startupLine(_daysAway, _lastTotalHours),
-                          style: TextStyle(fontSize: 11, color: p.muted),
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              _Header(
-                isPaused: isPaused,
-                onTogglePause: widget.onTogglePause,
-                onExportCsv: _exportCsv,
-                onTitleTap: _showGeographicView,
-              ),
-              if (!widget.trayAvailable)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: const _TrayErrorBanner(),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: _RangeSwitcher(
-                  value: _range,
-                  loading: _loading,
-                  onChanged: _selectRange,
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      if (widget.recorder.avatarKeys.isNotEmpty) ...<Widget>[
-                        _AvatarStage(
-                          status: status,
-                          selfForeground: snapshot.selfForeground,
-                          recorder: widget.recorder,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          s.streakLine(
-                            _streakFor(config.dailyGoalMinutes * 60000),
-                          ),
-                          style: TextStyle(fontSize: 11, color: p.accent),
-                        ),
+                // 周/月数据来自磁盘，停在页面上不会跟着采样自动刷新。
+                if (_range != StatsRange.today) {
+                  final now = DateTime.now();
+                  final last = _lastRangeRefresh;
+                  if (!_loading &&
+                      (last == null || now.difference(last).inSeconds >= 10)) {
+                    _lastRangeRefresh = now;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted && _range != StatsRange.today) {
+                        unawaited(_reload());
+                      }
+                    });
+                  }
+                }
+
+                // 卡片只构造一次：竖版按添加顺序单栏排，横版拆成左右两栏
+                // 并各自独立滚动。彩蛋触发点全部在 _Header / _OverviewCard /
+                // _SettingsCard 里，两种布局都完整保留。
+                final all = <Widget>[];
+                final left = <Widget>[];
+                final right = <Widget>[];
+                void addCard(Widget card, {required bool toLeft}) {
+                  all.add(card);
+                  (toLeft ? left : right).add(card);
+                }
+
+                if (widget.recorder.avatarKeys.isNotEmpty) {
+                  addCard(
+                    _AvatarStage(
+                      status: status,
+                      selfForeground: snapshot.selfForeground,
+                      recorder: widget.recorder,
+                    ),
+                    toLeft: true,
+                  );
+                }
+                addCard(
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      s.streakLine(
+                        _streakFor(config.dailyGoalMinutes * 60000),
                       ),
-                      if (_range == StatsRange.week) ...<Widget>[
-                        _weekCompareLine(s, p),
-                        const SizedBox(height: 8),
-                      ],
-                      _OverviewCard(
-                        range: _range,
-                        record: total,
-                        onLongPress: _showSelfRecord,
-                      ),
-                      const SizedBox(height: 12),
-                      _UsageTipsCard(
-                        tip: _currentTip,
-                        onShowAll: () => _showAllTips(context),
-                      ),
-                      const SizedBox(height: 12),
-                      _CurrentStatus(
-                        status: status,
-                        currentAppName: snapshot.currentAppName,
-                        selfForeground: snapshot.selfForeground,
-                        note: snapshot.note,
-                      ),
-                      const SizedBox(height: 12),
-                      _DistributionCard(range: _range, days: days),
-                      const SizedBox(height: 12),
-                      _AppUsageCard(
-                        record: total,
-                        lang: config.lang,
-                        aliases: config.appAliases,
-                      ),
-                      const SizedBox(height: 12),
-                      _SettingsCard(
-                        target: snapshot.target,
-                        trayAvailable: widget.trayAvailable,
-                        themeMode: config.themeMode,
-                        onThemeMode: (mode) =>
-                            widget.recorder.setThemeMode(mode),
-                        typingMs: typingValue,
-                        awaySeconds: awayValue,
-                        onTypingChanged: (v) => setState(() => _typingDraft = v),
-                        onTypingEnd: (v) {
-                          widget.recorder.setTypingThreshold(v.round());
-                          setState(() => _typingDraft = null);
-                        },
-                        onAwayChanged: (v) => setState(() => _awayDraft = v),
-                        onAwayEnd: (v) {
-                          widget.recorder.setAwayThreshold((v * 1000).round());
-                          setState(() => _awayDraft = null);
-                        },
-                        onAllow: widget.onAllowTarget,
-                        onExclude: widget.onExcludeTarget,
-                        onUnexclude: widget.onUnexcludeTarget,
-                        windowBindings: config.windowBindings,
-                        onAddBinding: widget.onAddWindowBinding,
-                        onRemoveBinding: widget.onRemoveWindowBinding,
-                        portable: widget.portable,
-                        autostartEnabled: config.autostartEnabled,
-                        onAutostart: widget.onSetAutostart,
-                        silentStart: config.silentStart,
-                        onSilentStart: widget.onSetSilentStart,
-                        hideTrayIcon: config.hideTrayIcon,
-                        onHideTrayIcon: widget.onSetHideTrayIcon,
-                        tipRotationSec: _tipRotationDraft ?? config.tipRotationSec,
-                        // 拖动中只更新显示与 config，不重建 Timer。
-                        onTipRotationChanged: (value) {
-                          final seconds = value.round();
-                          _tipRotationDraft = seconds;
-                          setState(() {});
-                          widget.recorder.setTipRotationSec(seconds);
-                        },
-                        // 拖动结束时才取消旧 Timer 并按新秒数重建。
-                        onTipRotationEnd: () {
-                          final seconds = _tipRotationDraft;
-                          if (seconds != null) {
-                            widget.recorder.setTipRotationSec(seconds);
-                          }
-                          _tipRotationDraft = null;
-                          _resetTipsTimer();
-                          setState(() {});
-                        },
-                        lang: config.lang,
-                        onLangChanged: (value) {
-                          widget.recorder.setLang(value);
-                          setState(() {});
-                        },
-                        onShowGuide: _openGuide,
-                        onExitApp: widget.onExitApp,
-                        onUninstall: _requestUninstall,
-                        uninstallerAvailable: _uninstallerAvailable,
-                        onAuthorNote: _showAuthorNote,
-                        onDataSovereignty: _showDataSovereignty,
-                        onTimeline: _showOpenSourceTimeline,
-                        onEggPanel: _showEggPanel,
-                        nightOwlSeen: config.eggNightOwlSeen,
-                        onExport: _showExportPanel,
-                        onBackup: _backup,
-                        onRestore: _restore,
-                        onAliases: _showAliases,
-                        onAnnualReport: _showAnnualReport,
-                        restRemindEnabled: config.restRemindEnabled,
-                        restRemindMinutes:
-                            _restDraft ?? config.restRemindMinutes,
-                        pomodoroEnabled: config.pomodoroEnabled,
-                        pomodoroMinutes:
-                            _pomodoroDraft ?? config.pomodoroMinutes,
-                        onRestToggle: widget.recorder.setRestRemindEnabled,
-                        onRestChanged: (value) =>
-                            setState(() => _restDraft = value.round()),
-                        onRestMinutes: (value) {
-                          widget.recorder.setRestRemindMinutes(value);
-                          setState(() => _restDraft = null);
-                        },
-                        onPomodoroToggle: widget.recorder.setPomodoroEnabled,
-                        onPomodoroChanged: (value) =>
-                            setState(() => _pomodoroDraft = value.round()),
-                        onPomodoroMinutes: (value) {
-                          widget.recorder.setPomodoroMinutes(value);
-                          setState(() => _pomodoroDraft = null);
-                        },
-                        dailyGoalMinutes: _goalDraft ?? config.dailyGoalMinutes,
-                        onGoalChanged: (value) =>
-                            setState(() => _goalDraft = value.round()),
-                        onGoalMinutes: (value) {
-                          widget.recorder.setDailyGoalMinutes(value);
-                          setState(() => _goalDraft = null);
-                        },
-                        webAiDetectionEnabled:
-                            config.webAiDetectionEnabled,
-                        onWebAiDetectionToggle:
-                            widget.recorder.setWebAiDetectionEnabled,
-                      ),
-                      const SizedBox(height: 12),
-                      _HeatmapCard(
-                        inputByDate: _annualInput,
-                        goalMinutes: config.dailyGoalMinutes,
-                      ),
-                    ],
+                      style: TextStyle(fontSize: 11, color: p.accent),
+                    ),
                   ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-      ),
-        if (_guideOpen)
-          _GuidePage(
-            portable: widget.portable,
-            autostartEnabled: widget.recorder.config.autostartEnabled,
-            onAutostart: widget.onSetAutostart,
-            onSkip: _finishGuide,
-            onFinish: _finishGuide,
-            lang: widget.recorder.config.lang,
-            onLangChanged: (value) {
-              widget.recorder.setLang(value);
-              setState(() {});
-            },
+                  toLeft: true,
+                );
+                if (_range == StatsRange.week) {
+                  addCard(_weekCompareLine(s, p), toLeft: true);
+                }
+                addCard(
+                  _OverviewCard(
+                    range: _range,
+                    record: total,
+                    onLongPress: _showSelfRecord,
+                  ),
+                  toLeft: true,
+                );
+                addCard(
+                  _UsageTipsCard(
+                    tip: _currentTip,
+                    onShowAll: () => _showAllTips(context),
+                  ),
+                  toLeft: false,
+                );
+                addCard(
+                  _CurrentStatus(
+                    status: status,
+                    currentAppName: snapshot.currentAppName,
+                    selfForeground: snapshot.selfForeground,
+                    note: snapshot.note,
+                  ),
+                  toLeft: true,
+                );
+                addCard(
+                  _DistributionCard(range: _range, days: days),
+                  toLeft: true,
+                );
+                addCard(
+                  _AppUsageCard(
+                    record: total,
+                    lang: config.lang,
+                    aliases: config.appAliases,
+                  ),
+                  toLeft: false,
+                );
+                addCard(
+                  _SettingsCard(
+                    target: snapshot.target,
+                    trayAvailable: widget.trayAvailable,
+                    skin: config.skin,
+                    onSkinChanged: widget.recorder.setSkin,
+                    layout: config.layout,
+                    onLayoutChanged: widget.recorder.setLayout,
+                    typingMs: typingValue,
+                    awaySeconds: awayValue,
+                    onTypingChanged: (v) => setState(() => _typingDraft = v),
+                    onTypingEnd: (v) {
+                      widget.recorder.setTypingThreshold(v.round());
+                      setState(() => _typingDraft = null);
+                    },
+                    onAwayChanged: (v) => setState(() => _awayDraft = v),
+                    onAwayEnd: (v) {
+                      widget.recorder.setAwayThreshold((v * 1000).round());
+                      setState(() => _awayDraft = null);
+                    },
+                    onAllow: widget.onAllowTarget,
+                    onExclude: widget.onExcludeTarget,
+                    onUnexclude: widget.onUnexcludeTarget,
+                    windowBindings: config.windowBindings,
+                    onAddBinding: widget.onAddWindowBinding,
+                    onRemoveBinding: widget.onRemoveWindowBinding,
+                    portable: widget.portable,
+                    autostartEnabled: config.autostartEnabled,
+                    onAutostart: widget.onSetAutostart,
+                    silentStart: config.silentStart,
+                    onSilentStart: widget.onSetSilentStart,
+                    hideTrayIcon: config.hideTrayIcon,
+                    onHideTrayIcon: widget.onSetHideTrayIcon,
+                    tipRotationSec: _tipRotationDraft ?? config.tipRotationSec,
+                    onTipRotationChanged: (value) {
+                      final seconds = value.round();
+                      _tipRotationDraft = seconds;
+                      setState(() {});
+                      widget.recorder.setTipRotationSec(seconds);
+                    },
+                    onTipRotationEnd: () {
+                      final seconds = _tipRotationDraft;
+                      if (seconds != null) {
+                        widget.recorder.setTipRotationSec(seconds);
+                      }
+                      _tipRotationDraft = null;
+                      _resetTipsTimer();
+                      setState(() {});
+                    },
+                    lang: config.lang,
+                    onLangChanged: (value) {
+                      widget.recorder.setLang(value);
+                      setState(() {});
+                    },
+                    onShowGuide: _openGuide,
+                    onExitApp: widget.onExitApp,
+                    onUninstall: _requestUninstall,
+                    uninstallerAvailable: _uninstallerAvailable,
+                    onAuthorNote: _showAuthorNote,
+                    onDataSovereignty: _showDataSovereignty,
+                    onTimeline: _showOpenSourceTimeline,
+                    onEggPanel: _showEggPanel,
+                    nightOwlSeen: config.eggNightOwlSeen,
+                    onExport: _showExportPanel,
+                    onBackup: _backup,
+                    onRestore: _restore,
+                    onAliases: _showAliases,
+                    onAnnualReport: _showAnnualReport,
+                    restRemindEnabled: config.restRemindEnabled,
+                    restRemindMinutes:
+                        _restDraft ?? config.restRemindMinutes,
+                    pomodoroEnabled: config.pomodoroEnabled,
+                    pomodoroMinutes:
+                        _pomodoroDraft ?? config.pomodoroMinutes,
+                    onRestToggle: widget.recorder.setRestRemindEnabled,
+                    onRestChanged: (value) =>
+                        setState(() => _restDraft = value.round()),
+                    onRestMinutes: (value) {
+                      widget.recorder.setRestRemindMinutes(value);
+                      setState(() => _restDraft = null);
+                    },
+                    onPomodoroToggle: widget.recorder.setPomodoroEnabled,
+                    onPomodoroChanged: (value) =>
+                        setState(() => _pomodoroDraft = value.round()),
+                    onPomodoroMinutes: (value) {
+                      widget.recorder.setPomodoroMinutes(value);
+                      setState(() => _pomodoroDraft = null);
+                    },
+                    dailyGoalMinutes: _goalDraft ?? config.dailyGoalMinutes,
+                    onGoalChanged: (value) =>
+                        setState(() => _goalDraft = value.round()),
+                    onGoalMinutes: (value) {
+                      widget.recorder.setDailyGoalMinutes(value);
+                      setState(() => _goalDraft = null);
+                    },
+                    webAiDetectionEnabled: config.webAiDetectionEnabled,
+                    onWebAiDetectionToggle:
+                        widget.recorder.setWebAiDetectionEnabled,
+                  ),
+                  toLeft: false,
+                );
+                addCard(
+                  _HeatmapCard(
+                    inputByDate: _annualInput,
+                    goalMinutes: config.dailyGoalMinutes,
+                  ),
+                  toLeft: false,
+                );
+
+                final content = config.layout.isLandscape
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(20, 2, 7, 20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: _withGaps(left),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(7, 2, 20, 20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: _withGaps(right),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _withGaps(all),
+                        ),
+                      );
+
+                return Column(
+                  children: <Widget>[
+                    if (_bannerVisible)
+                      _SummaryBanner(
+                        key: ValueKey<int>(_bannerEpoch),
+                        lines: <String>[
+                          '${s.bannerInput}${formatMinuteSecond(snapshot.today.inputMillis)}',
+                          '${s.bannerWait}${formatMinuteSecond(snapshot.today.waitMillis)}',
+                          '${s.bannerTotal}${formatMinuteSecond(snapshot.today.totalMillis)}',
+                        ],
+                        onDismiss: _dismissBanner,
+                      ),
+                    AnimatedOpacity(
+                      opacity: _startupBannerVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 400),
+                      child: _startupBannerVisible
+                          ? Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                              child: Text(
+                                s.startupLine(_daysAway, _lastTotalHours),
+                                style: TextStyle(fontSize: 11, color: p.muted),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    _Header(
+                      isPaused: isPaused,
+                      onTogglePause: widget.onTogglePause,
+                      onExportCsv: _exportCsv,
+                      onTitleTap: _showGeographicView,
+                    ),
+                    if (!widget.trayAvailable)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        child: const _TrayErrorBanner(),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                      child: _RangeSwitcher(
+                        value: _range,
+                        loading: _loading,
+                        onChanged: _selectRange,
+                      ),
+                    ),
+                    Expanded(child: content),
+                  ],
+                );
+              },
+            ),
           ),
-      ],
+          if (_guideOpen)
+            _GuidePage(
+              portable: widget.portable,
+              autostartEnabled: widget.recorder.config.autostartEnabled,
+              onAutostart: widget.onSetAutostart,
+              onSkip: _finishGuide,
+              onFinish: _finishGuide,
+              lang: widget.recorder.config.lang,
+              onLangChanged: (value) {
+                widget.recorder.setLang(value);
+                setState(() {});
+              },
+              skin: widget.recorder.config.skin,
+              onSkinChanged: widget.recorder.setSkin,
+              layout: widget.recorder.config.layout,
+              onLayoutChanged: widget.recorder.setLayout,
+            ),
+        ],
+      ),
     );
   }
+
 }
 
 /// 今日概览下方固定卡片：同一时间只渲染一条贴士，文本哈希变则淡入淡出。
@@ -1888,6 +1901,10 @@ class _GuidePage extends StatefulWidget {
     required this.onFinish,
     required this.lang,
     required this.onLangChanged,
+    required this.skin,
+    required this.onSkinChanged,
+    required this.layout,
+    required this.onLayoutChanged,
   });
 
   final bool portable;
@@ -1897,6 +1914,10 @@ class _GuidePage extends StatefulWidget {
   final VoidCallback onFinish;
   final String lang;
   final ValueChanged<String> onLangChanged;
+  final AppSkin skin;
+  final ValueChanged<AppSkin> onSkinChanged;
+  final AppLayout layout;
+  final ValueChanged<AppLayout> onLayoutChanged;
 
   @override
   State<_GuidePage> createState() => _GuidePageState();
@@ -1907,7 +1928,7 @@ class _GuidePageState extends State<_GuidePage> {
   Offset _offset = Offset.zero;
 
   void _next() {
-    if (_page < 6) {
+    if (_page < 7) {
       setState(() => _page++);
     } else {
       widget.onFinish();
@@ -1984,14 +2005,22 @@ class _GuidePageState extends State<_GuidePage> {
                         child: SingleChildScrollView(
                           child: _page == 5
                               ? _GuideFeatureList(s: s, p: p)
-                              : Text(
-                                  s.guideBody(_page),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    height: 1.6,
-                                    color: p.ink,
-                                  ),
-                                ),
+                              : _page == 7
+                                  ? _GuideAppearance(
+                                      s: s,
+                                      skin: widget.skin,
+                                      onSkinChanged: widget.onSkinChanged,
+                                      layout: widget.layout,
+                                      onLayoutChanged: widget.onLayoutChanged,
+                                    )
+                                  : Text(
+                                      s.guideBody(_page),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.6,
+                                        color: p.ink,
+                                      ),
+                                    ),
                         ),
                       ),
                       if (_page == 4) ...<Widget>[
@@ -2034,7 +2063,7 @@ class _GuidePageState extends State<_GuidePage> {
                           const Spacer(),
                           FilledButton(
                             onPressed: _next,
-                            child: Text(_page == 6 ? s.guideStart : s.guideNext),
+                            child: Text(_page == 7 ? s.guideStart : s.guideNext),
                           ),
                         ],
                       ),
@@ -2046,6 +2075,89 @@ class _GuidePageState extends State<_GuidePage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 引导第 8 页：让用户先看预览再选主题与布局，选择即时生效。
+class _GuideAppearance extends StatelessWidget {
+  const _GuideAppearance({
+    required this.s,
+    required this.skin,
+    required this.onSkinChanged,
+    required this.layout,
+    required this.onLayoutChanged,
+  });
+
+  final Strings s;
+  final AppSkin skin;
+  final ValueChanged<AppSkin> onSkinChanged;
+  final AppLayout layout;
+  final ValueChanged<AppLayout> onLayoutChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          s.guideBody(7),
+          style: TextStyle(fontSize: 13, height: 1.6, color: p.ink),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          s.settingSkinSection,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: p.ink,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final item in AppSkin.values)
+              SkinChoiceCard(
+                skin: item,
+                label: s.skinLabel(item.id),
+                selected: item == skin,
+                onTap: () => onSkinChanged(item),
+                compact: true,
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          s.settingLayoutSection,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: p.ink,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final item in AppLayout.values)
+              LayoutChoiceChip(
+                layout: item,
+                label: s.layoutLabel(item.id),
+                selected: item == layout,
+                onTap: () => onLayoutChanged(item),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          s.guideAppearanceHint,
+          style: TextStyle(fontSize: 11, height: 1.4, color: p.muted),
+        ),
+      ],
     );
   }
 }
@@ -3057,8 +3169,10 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   const _SettingsCard({
     required this.target,
     required this.trayAvailable,
-    required this.themeMode,
-    required this.onThemeMode,
+    required this.skin,
+    required this.onSkinChanged,
+    required this.layout,
+    required this.onLayoutChanged,
     required this.typingMs,
     required this.awaySeconds,
     required this.onTypingChanged,
@@ -3116,8 +3230,10 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
 
   final OperationTarget? target;
   final bool trayAvailable;
-  final AppThemeMode themeMode;
-  final ValueChanged<AppThemeMode> onThemeMode;
+  final AppSkin skin;
+  final ValueChanged<AppSkin> onSkinChanged;
+  final AppLayout layout;
+  final ValueChanged<AppLayout> onLayoutChanged;
   final double typingMs;
   final double awaySeconds;
   final ValueChanged<double> onTypingChanged;
@@ -3540,36 +3656,41 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
               color: p.ink,
             ),
           ),
+          const SizedBox(height: 4),
+          Text(
+            s.settingSkinSection,
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: <Widget>[
-              for (final mode in AppThemeMode.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: GestureDetector(
-                    onTap: () => onThemeMode(mode),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: mode == themeMode ? p.accent : Colors.transparent,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: mode == themeMode ? p.accent : p.line,
-                        ),
-                      ),
-                      child: Text(
-                        s.themeLabel(mode.id),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: mode == themeMode ? Colors.white : p.muted,
-                        ),
-                      ),
-                    ),
-                  ),
+              for (final item in AppSkin.values)
+                SkinChoiceCard(
+                  skin: item,
+                  label: s.skinLabel(item.id),
+                  selected: item == skin,
+                  onTap: () => onSkinChanged(item),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            s.settingLayoutSection,
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              for (final item in AppLayout.values)
+                LayoutChoiceChip(
+                  layout: item,
+                  label: s.layoutLabel(item.id),
+                  selected: item == layout,
+                  onTap: () => onLayoutChanged(item),
                 ),
             ],
           ),

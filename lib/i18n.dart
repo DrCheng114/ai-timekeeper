@@ -83,6 +83,7 @@ class Strings {
     'allTipsTitle': <String>['全部使用小贴士', '全部使用小提示', 'All usage tips'],
     'tipsEmpty': <String>['暂无小贴士', '暫無小提示', 'No tips available'],
     'tipsTagGeneric': <String>['通用', '通用', 'General'],
+    'tipsNoAppYet': <String>['还没有记录到 AI 应用。用过一段时间后，这里会按应用列出对应贴士。', '還沒有記錄到 AI 應用程式。用過一段時間後，這裡會按應用程式列出對應提示。', 'No AI app recorded yet. Once you have used one for a while, its tips will show up here by app.'],
     'crashTitle': <String>['出现问题了', '發生問題了', 'Something went wrong'],
     'crashExport': <String>['导出错误报告', '匯出錯誤報告', 'Export report'],
     'crashExported': <String>['已导出，点击可再次定位', '已匯出，點擊可再次定位', 'Exported, tap to locate again'],
@@ -135,9 +136,9 @@ class Strings {
       'Storage: records holds daily timings, logs holds runtime logs, avatars holds optional images, config.json holds preferences and egg records.',
     ],
     'eggDataRead': <String>[
-      '读取范围：只取进程名与窗口标题，名单内窗口连标题也不读。',
-      '讀取範圍：只取行程名稱與視窗標題，名單內視窗連標題也不讀。',
-      'Scope: only process names and window titles are read; known apps are matched by name alone.',
+      '读取范围：进程名与窗口类名始终只读；窗口标题仅在绑定窗口或浏览器窗口时读取，且从不落盘。',
+      '讀取範圍：行程名稱與視窗類別名稱始終唯讀；視窗標題僅在綁定視窗或瀏覽器視窗時讀取，且從不落盤。',
+      'Scope: process names and window classes are read-only. Window titles are read only for bound windows or browsers, and are never saved.',
     ],
     'eggDataNetwork': <String>[
       '网络行为：除检查更新外不发起请求，不统计不上报。',
@@ -284,9 +285,9 @@ class Strings {
     'silentAutostartHint': <String>['静默启动需先开启开机自启；关闭自启会自动关闭静默与隐藏托盘。', '靜默啟動需先開啟開機自啟；關閉自啟會自動關閉靜默與隱藏托盤。', 'Silent start requires start at login; turning that off also disables silent start and the hidden tray.'],
     'hideTrayReopenHint': <String>['隐藏托盘后再次运行程序，即可显示主窗口并恢复托盘图标。', '隱藏托盤後再次執行程式，即可顯示主視窗並還原托盤圖示。', 'After hiding the tray, run wenji again to show the main window and restore the tray icon.'],
     'privacyOnlyAppName': <String>['只按软件名识别，不读取聊天内容，全部数据存在本机。', '只按軟體名稱識別，不讀取聊天內容，全部資料存在本機。', 'Only app names are used; chat content is never read and all data stays local.'],
-    'privacyBindingTitle': <String>['仅在你主动绑定窗口、或开启网页识别后的浏览器窗口才读取标题；标题只用于内存匹配，不会写入日志或记录文件。', '僅在你主動綁定視窗、或開啟網頁辨識後的瀏覽器視窗才讀取標題；標題僅用於記憶體比對，不會寫入日誌或記錄檔。', 'Titles are read only for windows you bind, or browser windows when web detection is on. Titles are matched in memory only and never written to logs or records.'],
+    'privacyBindingTitle': <String>['仅在你主动绑定窗口、或开启网页识别后判定为浏览器的窗口才读取标题（按窗口类名识别，不靠浏览器名单）；标题只用于内存匹配，绝不写入日志或记录文件。', '僅在你主動綁定視窗、或開啟網頁辨識後判定為瀏覽器的視窗才讀取標題（按視窗類別名稱辨識，不靠瀏覽器名單）；標題僅用於記憶體比對，絕不寫入日誌或記錄檔。', 'Titles are read only for windows you bind, or windows detected as browsers by window class when web detection is on. Titles are matched in memory only and never written to logs or records.'],
     'settingWebAiDetection': <String>['识别网页版 AI', '辨識網頁版 AI', 'Detect web AI'],
-    'hintWebAiDetection': <String>['在浏览器窗口按标题识别豆包、千问、DeepSeek 等网页版 AI；只读标题做匹配，不读网页内容。', '在瀏覽器視窗按標題辨識豆包、千問、DeepSeek 等網頁版 AI；只讀標題比對，不讀網頁內容。', 'Recognize web versions of Doubao, Qwen, DeepSeek, etc. by browser window title; titles are matched, page content is never read.'],
+    'hintWebAiDetection': <String>['按窗口类名自动识别 Chrome、Edge、Tabbit 等任意 Chromium / Firefox 浏览器，再按标题匹配豆包、千问、智谱开放平台、DeepSeek 等网页版 AI；只读标题，不读网页内容。', '按視窗類別名稱自動辨識 Chrome、Edge、Tabbit 等任意 Chromium / Firefox 瀏覽器，再按標題比對豆包、千問、智譜開放平台、DeepSeek 等網頁版 AI；只讀標題，不讀網頁內容。', 'Any Chromium or Firefox browser (Chrome, Edge, Tabbit, and others) is detected by window class, then web AI such as Doubao, Qwen, Zhipu BigModel and DeepSeek is matched by title. Titles only; page content is never read.'],
     'annualReportEntry': <String>['年度报告', '年度報告', 'Annual report'],
     'annualReportTitle': <String>['你的问记年度报告', '你的問記年度報告', 'Your wenji annual report'],
     'annualLoading': <String>['正在整理这一年的记录…', '正在整理這一年的記錄…', 'Putting your year together...'],
@@ -331,7 +332,7 @@ class Strings {
     'guideNext': <String>['下一步', '下一步', 'Next'],
     'guideStart': <String>['开始使用', '開始使用', 'Get started'],
     'guideDeveloperNote': <String>['本软件由 DrCheng114 独立开发，作者为在读本科生，非计算机专业，全部代码借助 AI 辅助完成。\n项目完全开源，采用 MIT 许可证。你可以自由修改源码，并以自己的名义发布自制版本，无需征得作者同意。', '本軟體由 DrCheng114 獨立開發，作者為在學大學生，非資訊相關科系，全部程式碼借助 AI 輔助完成。\n專案完全開源，採用 MIT 授權。你可以自由修改原始碼，並以自己的名義發布自製版本，無需徵得作者同意。', 'This app is independently developed by DrCheng114, an undergraduate student outside computer science, with AI assistance for all code.\nThe project is open source under the MIT License. You may modify the source and release your own build under your own name without asking permission.'],
-    'guidePrivacyNote': <String>['隐私说明：只按软件名识别窗口，不读取输入内容；标题仅在主动绑定时读取，且不会写入日志或记录文件。', '隱私說明：只按軟體名稱識別視窗，不讀取輸入內容；標題僅在主動綁定時讀取，且不會寫入日誌或記錄檔。', 'Privacy: windows are identified by app name only and input content is never read. Titles are read only when you bind a window and are never written to logs or records.'],
+    'guidePrivacyNote': <String>['隐私说明：只按软件名识别窗口，不读取输入内容；开启网页识别后，浏览器窗口的标题也仅在内存中匹配，不会写入日志或记录文件。', '隱私說明：只按軟體名稱識別視窗，不讀取輸入內容；開啟網頁辨識後，瀏覽器視窗的標題也僅在記憶體中比對，不會寫入日誌或記錄檔。', 'Privacy: windows are identified by app name only and input content is never read. With web detection on, browser titles are matched in memory only and never written to logs or records.'],
     'uninstallDialogTitle': <String>['卸载问记', '解除安裝問記', 'Uninstall wenji'],
     'uninstallDialogContent': <String>['确认后先保存当前数据，再启动卸载程序。卸载由安装程序完成，本程序不会自行删除任何文件。', '確認後先儲存目前資料，再啟動解除安裝程式。解除安裝由安裝程式完成，本程式不會自行刪除任何檔案。', 'Your current data is saved before the uninstaller starts. The installer performs the uninstall; wenji never deletes files by itself.'],
     'uninstallCancel': <String>['取消', '取消', 'Cancel'],
@@ -354,6 +355,26 @@ class Strings {
     'allowedSnack': <String>['已加入 ', '已加入 ', 'Added '],
     'excludedSnack': <String>['已排除 ', '已排除 ', 'Excluded '],
     'unexcludedSnack': <String>['已取消排除 ', '已取消排除 ', 'Exclusion removed for '],
+    'guideTitle8': <String>['挑一个喜欢的样子', '挑一個喜歡的樣子', 'Pick your look'],
+    'guideBody8': <String>[
+      '问记准备了五套配色和两种布局：极光、粉樱、带星星的黑紫星空，以及不加任何装饰的纯黑与纯白；布局可选横版双栏或竖版单栏。点一下就能实时预览，之后在设置里随时都能改。',
+      '問記準備了五套配色與兩種佈局：極光、粉櫻、附星星的黑紫星空，以及不加任何裝飾的純黑與純白；佈局可選橫式雙欄或直式單欄。點一下即可即時預覽，之後在設定裡隨時都能改。',
+      'Wenji ships five color themes and two layouts: Aurora, Rose, a starry black-purple night with real stars, plus plain black and plain white with no decoration. Choose a wide two-column landscape view or a tall single column. Tap to preview live; you can change it any time in settings.',
+    ],
+    'guideAppearanceHint': <String>[
+      '这套选择只影响外观，不会改动任何统计与数据。',
+      '這套選擇只影響外觀，不會變動任何統計與資料。',
+      'This only changes how Wenji looks. Your stats and data are untouched.',
+    ],
+    'settingSkinSection': <String>['主题配色', '主題配色', 'Color theme'],
+    'settingLayoutSection': <String>['界面布局', '介面佈局', 'Layout'],
+    'skinAurora': <String>['极光', '極光', 'Aurora'],
+    'skinRose': <String>['粉樱', '粉櫻', 'Rose'],
+    'skinStarry': <String>['黑紫星空', '黑紫星空', 'Starry night'],
+    'skinPureBlack': <String>['纯黑', '純黑', 'Pure black'],
+    'skinPureWhite': <String>['纯白', '純白', 'Pure white'],
+    'layoutLandscape': <String>['横版', '橫式', 'Landscape'],
+    'layoutPortrait': <String>['竖版', '直式', 'Portrait'],
     'builtInAppsHint': <String>['内置识别 ', '內建識別 ', 'Built-in apps: '],
   };
 
@@ -394,6 +415,7 @@ class Strings {
   String get allTipsTitle => _t('allTipsTitle');
   String get tipsEmpty => _t('tipsEmpty');
   String get tipsTagGeneric => _t('tipsTagGeneric');
+  String get tipsNoAppYet => _t('tipsNoAppYet');
   String get crashTitle => _t('crashTitle');
   String get crashExport => _t('crashExport');
   String get crashExported => _t('crashExported');
@@ -880,6 +902,28 @@ class Strings {
   String get excludedSnack => _t('excludedSnack');
   String get unexcludedSnack => _t('unexcludedSnack');
   String get builtInAppsHint => _t('builtInAppsHint');
+  String get settingSkinSection => _t('settingSkinSection');
+  String get settingLayoutSection => _t('settingLayoutSection');
+  String get skinAurora => _t('skinAurora');
+  String get skinRose => _t('skinRose');
+  String get skinStarry => _t('skinStarry');
+  String get skinPureBlack => _t('skinPureBlack');
+  String get skinPureWhite => _t('skinPureWhite');
+  String get layoutLandscape => _t('layoutLandscape');
+  String get layoutPortrait => _t('layoutPortrait');
+  String get guideAppearanceHint => _t('guideAppearanceHint');
+
+  /// 主题皮肤名按 id 取，新增皮肤时与 AppSkin.values 保持一致。
+  String skinLabel(String id) => switch (id) {
+        'rose' => skinRose,
+        'starry' => skinStarry,
+        'pureBlack' => skinPureBlack,
+        'pureWhite' => skinPureWhite,
+        _ => skinAurora,
+      };
+
+  String layoutLabel(String id) =>
+      id == 'portrait' ? layoutPortrait : layoutLandscape;
 
   /// 三选一分段控件的固定展示顺序：简体 / 繁體 / English。
   static const List<(AppLang, String)> languageOptions = <(AppLang, String)>[
@@ -944,7 +988,7 @@ class Strings {
       ? '$builtInAppsHint$count: $names'
       : '$builtInAppsHint$count：$names';
 
-  String pageCounter(int page) => '${page + 1}/7';
+  String pageCounter(int page) => '${page + 1}/8';
 
   String guideTitle(int page) => switch (page) {
         0 => guideTitle1,
@@ -953,7 +997,8 @@ class Strings {
         3 => guideTitle4,
         4 => guideTitle5,
         5 => guideTitle6,
-        _ => guideTitle7,
+        6 => guideTitle7,
+        _ => _t('guideTitle8'),
       };
 
   String guideBody(int page) => switch (page) {
@@ -963,7 +1008,8 @@ class Strings {
         3 => guideBody4,
         4 => guideBody5,
         5 => guideBody6,
-        _ => guideBody7,
+        6 => guideBody7,
+        _ => _t('guideBody8'),
       };
 
   /// 日期格式按语言选择：中文本地格式 / 英文星期在前。

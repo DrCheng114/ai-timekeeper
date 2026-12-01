@@ -1,9 +1,12 @@
 /// 本地静态使用贴士。
 ///
 /// 全部为写死在代码里的文本，不联网、不写 config、不参与任何持久化。
-/// appKey 与 models.dart 的 kBuiltInAiApps 对应：豆包=doubao、DeepSeek=dsh、
-/// Kimi=kimi、通义千问=qwenwork、腾讯元宝=yuanbao；通用用 generic。
-/// 每组都提供 zhCN / zhTW / en 三份，按 config.lang 现取。
+/// appKey 与 models.dart 的 kBuiltInAiApps 对应；每组都提供
+/// zhCN / zhTW / en 三份，按 config.lang 现取。
+///
+/// v2.4 起覆盖全部内置应用与网页版 appKey；[tipsForApp] 对没有专属贴士的
+/// 应用（含用户自定义绑定）也会生成带应用名的通用贴士，保证任何用户都能
+/// 看到「自己正在用的那个 AI」的贴士。
 class UsageTip {
   const UsageTip({required this.appKey, required this.text});
 
@@ -137,6 +140,279 @@ const Map<String, Map<String, List<String>>> _tipTexts =
       'Type "Summarize this week\'s key work" to get a structured weekly report with progress, issues and plans.',
     ],
   },
+  // ---- v2.4 新增：覆盖其余内置应用与网页版 -------------------------------
+  'ernie': <String, List<String>>{
+    'zhCN': <String>[
+      '中文材料先让它给要点，再让它按公文或汇报格式重排，比直接要求成稿更稳。',
+      '提问时写清时间范围与地区口径，中文数据类问题能少一次返工。',
+      '涉及图表时要求先给数据表再给结论，方便自己核对数字。',
+    ],
+    'zhTW': <String>[
+      '中文資料先讓它給重點，再讓它按公文或報告格式重排，比直接要求成稿更穩。',
+      '提問時寫清時間範圍與地區口徑，中文數據類問題能少一次返工。',
+      '涉及圖表時要求先給資料表再給結論，方便自己核對數字。',
+    ],
+    'en': <String>[
+      'For Chinese material, ask for key points first, then have them rearranged into a report format instead of requesting a finished draft at once.',
+      'State the time range and regional scope in the prompt to avoid a rework on data questions.',
+      'When charts are involved, ask for the data table before the conclusion so you can check the numbers.',
+    ],
+  },
+  'chatglm': <String, List<String>>{
+    'zhCN': <String>[
+      '长文先让它列提纲，确认结构后再逐段展开，输出更可控。',
+      '要求「先给结论，再给三条依据」，回答会更紧凑好扫读。',
+      '同一话题追问时直接引用上一轮的编号，不必重贴整段背景。',
+    ],
+    'zhTW': <String>[
+      '長文先讓它列大綱，確認結構後再逐段展開，輸出更可控。',
+      '要求「先給結論，再給三點依據」，回答會更緊湊好掃讀。',
+      '同一話題追問時直接引用上一輪的編號，不必重貼整段背景。',
+    ],
+    'en': <String>[
+      'For long writing, ask for an outline first and expand section by section once the structure looks right.',
+      'Ask for "the conclusion first, then three supporting points" to get a compact, scannable answer.',
+      'On follow-ups, refer to the numbering from the previous reply instead of pasting the whole background again.',
+    ],
+  },
+  'bigmodel': <String, List<String>>{
+    'zhCN': <String>[
+      '控制台里先确认当前选中的模型与计费单价，再开始批量调试，避免跑完才发现用错模型。',
+      '把常用参数（temperature、max_tokens）写成同一份测试集，换模型时结果才有可比性。',
+      '重要调用把请求 ID 与返回内容一起留存，排查问题比只看报错快得多。',
+    ],
+    'zhTW': <String>[
+      '控制台裡先確認目前選取的模型與計費單價，再開始大量除錯，避免跑完才發現用錯模型。',
+      '把常用參數（temperature、max_tokens）寫成同一份測試集，換模型時結果才有可比性。',
+      '重要呼叫把請求 ID 與回傳內容一起留存，排查問題比只看錯誤訊息快得多。',
+    ],
+    'en': <String>[
+      'In the console, confirm the selected model and its price before running a batch, so you do not discover a wrong model afterwards.',
+      'Keep a fixed test set with the same temperature and max_tokens when comparing models, otherwise the results are not comparable.',
+      'Log the request ID together with the response for important calls; it makes troubleshooting far faster than reading the error alone.',
+    ],
+  },
+  'metaso': <String, List<String>>{
+    'zhCN': <String>[
+      '搜索类问题让它列出来源链接与发布时间，结论才好溯源。',
+      '学术场景先限定「近三年、同行评审」，再让它归纳，能减少无关结果。',
+      '需要成稿时先要一份带引用的大纲，再按小节补内容。',
+    ],
+    'zhTW': <String>[
+      '搜尋類問題讓它列出來源連結與發布時間，結論才好溯源。',
+      '學術場景先限定「近三年、同儕審查」，再讓它歸納，能減少無關結果。',
+      '需要成稿時先要一份附引用的大綱，再按小節補內容。',
+    ],
+    'en': <String>[
+      'For research questions, ask for source links and publication dates so conclusions are traceable.',
+      'For academic work, narrow to the last three years and peer-reviewed sources before asking for a synthesis.',
+      'When you need a draft, ask for an outline with citations first, then fill in each section.',
+    ],
+  },
+  'yuewen': <String, List<String>>{
+    'zhCN': <String>[
+      '长文件先问「这份材料分成几部分、各自讲什么」，再定位需要的段落。',
+      '要改写时明确说明保留哪些原句，避免整段被重写。',
+      '结论类回答让它标出依据段落，方便回原文核对。',
+    ],
+    'zhTW': <String>[
+      '長檔案先問「這份材料分成幾部分、各自講什麼」，再定位需要的段落。',
+      '要改寫時明確說明保留哪些原句，避免整段被重寫。',
+      '結論類回答讓它標出依據段落，方便回原文核對。',
+    ],
+    'en': <String>[
+      'For a long file, first ask how many parts it has and what each covers, then jump to the section you need.',
+      'When asking for a rewrite, name the sentences that must be kept so the whole passage is not replaced.',
+      'For conclusions, ask it to mark the supporting passages so you can check them against the source.',
+    ],
+  },
+  'hailuo': <String, List<String>>{
+    'zhCN': <String>[
+      '生成前把主体、动作、镜头与时长一次写清，比反复微调省次数。',
+      '语音类任务先给一段参考文本，再说明语气与语速，输出更接近预期。',
+      '成片前先出低分辨率预览，确认构图再拉高画质。',
+    ],
+    'zhTW': <String>[
+      '生成前把主體、動作、鏡頭與時長一次寫清，比反覆微調省次數。',
+      '語音類任務先給一段參考文字，再說明語氣與語速，輸出更接近預期。',
+      '成片前先出低解析度預覽，確認構圖再拉高畫質。',
+    ],
+    'en': <String>[
+      'Write the subject, action, camera and duration in one prompt; it saves more retries than small tweaks.',
+      'For voice work, give a reference passage first, then describe tone and pace.',
+      'Preview at low resolution to confirm the composition before rendering at full quality.',
+    ],
+  },
+  'cherry studio': <String, List<String>>{
+    'zhCN': <String>[
+      '先在同一问题下切换模型对比答案，再固定常用的那一个，省得反复改配置。',
+      '本地知识库导入后先做一次检索测试，确认能命中再开始正式提问。',
+      '给不同用途建独立助手并分别设系统提示词，比一个会话里反复切换更省心。',
+    ],
+    'zhTW': <String>[
+      '先在同一問題下切換模型比對答案，再固定常用的那一個，省得反覆改設定。',
+      '本機知識庫匯入後先做一次檢索測試，確認能命中再開始正式提問。',
+      '給不同用途建立獨立助理並分別設系統提示詞，比一個工作階段裡反覆切換更省心。',
+    ],
+    'en': <String>[
+      'Compare models on the same question first, then settle on one instead of changing settings over and over.',
+      'After importing a local knowledge base, run one retrieval test before relying on it for real questions.',
+      'Create separate assistants with their own system prompts for different tasks instead of switching inside one chat.',
+    ],
+  },
+  'chatbox': <String, List<String>>{
+    'zhCN': <String>[
+      '把不同模型的会话分开存，回头找结论时不用翻一整段混答。',
+      '常用提示词存成模板，换模型时只改变量名即可复用。',
+      '本地保存的对话定期导出一份，换电脑时不会丢。',
+    ],
+    'zhTW': <String>[
+      '把不同模型的對話分開存，回頭找結論時不用翻一整段混答。',
+      '常用提示詞存成範本，換模型時只改變數名稱即可重複使用。',
+      '本機儲存的對話定期匯出一份，換電腦時不會遺失。',
+    ],
+    'en': <String>[
+      'Keep separate conversations for different models so you do not have to dig through mixed replies later.',
+      'Save frequent prompts as templates and only change the variables when switching models.',
+      'Export locally stored chats periodically so they survive a machine change.',
+    ],
+  },
+  'lm studio': <String, List<String>>{
+    'zhCN': <String>[
+      '加载模型前先看显存占用，8GB 显存优先选小参数量化版，别硬上大上下文。',
+      '上下文长度按材料长度调，过大的上下文会明显拖慢首字响应。',
+      '同一份提问在不同量化版本下跑一遍，再决定留哪一个常驻。',
+    ],
+    'zhTW': <String>[
+      '載入模型前先看顯示記憶體占用，8GB 顯示記憶體優先選小參數量化版，別硬上大上下文。',
+      '上下文長度依材料長度調整，過大的上下文會明顯拖慢首字回應。',
+      '同一份提問在不同量化版本下跑一遍，再決定留哪一個常駐。',
+    ],
+    'en': <String>[
+      'Check VRAM before loading a model; with 8 GB, prefer a smaller quantized build over a huge context.',
+      'Set the context length to match your material; an oversized context slows down the first token noticeably.',
+      'Run the same prompt across a few quantized builds before deciding which one to keep loaded.',
+    ],
+  },
+  'ollama': <String, List<String>>{
+    'zhCN': <String>[
+      '本地模型常驻会占显存，用完及时停掉不用的模型，切换更利落。',
+      '给常用模型写一份简短的 Modelfile，把系统提示词固定下来。',
+      '首字慢多半是模型还在加载，第二次提问会快很多，别急着换模型。',
+    ],
+    'zhTW': <String>[
+      '本機模型常駐會占用顯示記憶體，用完及時停掉不用的模型，切換更俐落。',
+      '給常用模型寫一份簡短的 Modelfile，把系統提示詞固定下來。',
+      '首字慢多半是模型還在載入，第二次提問會快很多，別急著換模型。',
+    ],
+    'en': <String>[
+      'Loaded local models hold VRAM; stop unused ones when you are done so switching stays quick.',
+      'Write a short Modelfile for your usual model to pin the system prompt.',
+      'A slow first token usually means the model is still loading; the second prompt is much faster, so do not switch right away.',
+    ],
+  },
+  'workbuddy': <String, List<String>>{
+    'zhCN': <String>[
+      '把任务目标、可用文件与验收标准一次交代清，Agent 少走一轮回头路。',
+      '长任务中途先看它给出的计划，方向不对早打断，比等跑完再改省时间。',
+      '涉及本地文件时明确说明允许改动的范围，避免误改其它目录。',
+    ],
+    'zhTW': <String>[
+      '把任務目標、可用檔案與驗收標準一次交代清，Agent 少走一輪回頭路。',
+      '長任務中途先看它給出的計畫，方向不對早點中斷，比等跑完再改省時間。',
+      '涉及本機檔案時明確說明允許變動的範圍，避免誤改其它目錄。',
+    ],
+    'en': <String>[
+      'State the goal, available files and acceptance criteria up front so the agent does not have to backtrack.',
+      'For long tasks, review the plan midway and interrupt early if the direction is wrong rather than fixing a finished run.',
+      'When local files are involved, say exactly which paths may be changed to avoid edits elsewhere.',
+    ],
+  },
+  'trae': <String, List<String>>{
+    'zhCN': <String>[
+      '先让它复述要改的模块与影响范围，确认后再动代码，返工最少。',
+      '把报错原文和最小复现步骤一起贴过去，比只说「跑不起来」有效得多。',
+      '大改动拆成几轮提交式提问，每轮跑一遍再继续，方便定位是哪一步引入的问题。',
+    ],
+    'zhTW': <String>[
+      '先讓它複述要改的模組與影響範圍，確認後再動程式碼，返工最少。',
+      '把錯誤訊息原文與最小重現步驟一起貼過去，比只說「跑不起來」有效得多。',
+      '大改動拆成幾輪提交式提問，每輪跑一遍再繼續，方便定位是哪一步引入問題。',
+    ],
+    'en': <String>[
+      'Ask it to restate the module and the blast radius before editing code; that keeps rework to a minimum.',
+      'Paste the exact error and a minimal reproduction instead of just saying "it does not run".',
+      'Split large changes into reviewable rounds and run the code after each one so you know which step broke it.',
+    ],
+  },
+  'deepseek': <String, List<String>>{
+    'zhCN': <String>[
+      '数学与代码题开深度思考，日常改写关掉，能明显少等一会儿。',
+      '长推理让它先给思路再给答案，方便在中间发现方向不对。',
+      '重要回答顺手导出或复制，网页刷新后不一定找得回。',
+    ],
+    'zhTW': <String>[
+      '數學與程式題開深度思考，日常改寫關掉，能明顯少等一會兒。',
+      '長推理讓它先給思路再給答案，方便在中間發現方向不對。',
+      '重要回答順手匯出或複製，網頁重新整理後不一定找得回。',
+    ],
+    'en': <String>[
+      'Turn on deep thinking for math and code, and off for everyday rewrites to cut the wait noticeably.',
+      'For long reasoning, ask for the approach before the final answer so you can catch a wrong direction midway.',
+      'Export or copy important answers; a page refresh may not bring them back.',
+    ],
+  },
+  'chatgpt': <String, List<String>>{
+    'zhCN': <String>[
+      '在自定义指令里写清你的角色与输出偏好，之后不必每轮重复。',
+      '长任务用「先列计划，等我确认再执行」，比一次生成到底更可控。',
+      '需要固定格式时直接给一个示例，模型照着填比描述规则更准。',
+    ],
+    'zhTW': <String>[
+      '在自訂指令裡寫清你的角色與輸出偏好，之後不必每輪重複。',
+      '長任務用「先列計畫，等我確認再執行」，比一次產生到底更可控。',
+      '需要固定格式時直接給一個範例，模型照著填比描述規則更準。',
+    ],
+    'en': <String>[
+      'Put your role and output preferences in custom instructions so you do not repeat them every turn.',
+      'For long tasks, ask for a plan first and wait for your confirmation; it is more controllable than generating everything at once.',
+      'When you need a fixed format, give one example; models follow examples better than written rules.',
+    ],
+  },
+  'claude': <String, List<String>>{
+    'zhCN': <String>[
+      '长材料直接整份贴进去，先让它给结构化摘要，再按章节追问。',
+      '要可复用的成段内容就说「放到独立文件/画布」，后续修改不用重贴全文。',
+      '把常用资料放进项目知识库，同一系列任务不必每轮重传。',
+    ],
+    'zhTW': <String>[
+      '長材料直接整份貼進去，先讓它給結構化摘要，再按章節追問。',
+      '要可重複使用的成段內容就說「放到獨立檔案／畫布」，後續修改不用重貼全文。',
+      '把常用資料放進專案知識庫，同一系列任務不必每輪重傳。',
+    ],
+    'en': <String>[
+      'Paste long material in full, ask for a structured summary first, then follow up chapter by chapter.',
+      'For reusable blocks of content, ask for a separate artifact so later edits do not require reposting everything.',
+      'Keep recurring reference material in a project so a series of tasks does not need re-uploading each time.',
+    ],
+  },
+  'gemini': <String, List<String>>{
+    'zhCN': <String>[
+      '图片、表格与文字一起给时，明确说「先逐项核对再总结」，减少跨模态漏读。',
+      '需要最新信息就明确要求联网核对并给出来源时间。',
+      '长回答让它末尾补一段 3 行摘要，方便快速回看。',
+    ],
+    'zhTW': <String>[
+      '圖片、表格與文字一起給時，明確說「先逐項核對再總結」，減少跨模態漏讀。',
+      '需要最新資訊就明確要求連網核對並給出來源時間。',
+      '長回答讓它末尾補一段 3 行摘要，方便快速回看。',
+    ],
+    'en': <String>[
+      'When mixing images, tables and text, ask it to check each item before summarizing to reduce missed details.',
+      'For up-to-date information, explicitly request a web check with source timestamps.',
+      'Ask for a three-line summary at the end of long answers so they are easy to revisit.',
+    ],
+  },
   'generic': <String, List<String>>{
     'zhCN': <String>[
       '提问时把背景、目标、输出格式一次写清，能显著减少来回追问。',
@@ -145,6 +421,16 @@ const Map<String, Map<String, List<String>>> _tipTexts =
       '重要结论要求它指出原文位置或页码，便于溯源核对。',
       '同一话题先交代完整背景，后续用自然追问迭代，比反复重写长提示词更省力。',
       '上传含身份证、银行卡、密码等敏感信息的文件前先脱敏。',
+      '把专有名词、时间范围和口径写进问题里，模型少猜一次。',
+      '回答太长时补一句「用 3 条要点总结」，比重新提问省时。',
+      '不满意先说清哪里不对再让它改，比整段重写更省输入。',
+      '把常用提示词存成模板，下次只改变量就能复用。',
+      '数据计算让它同时给公式与代入数值，方便复算。',
+      '多语言内容让它先给原文再给译文，便于逐句核对。',
+      '长对话定期新开会话，避免旧上下文拖慢响应。',
+      '网页版里把重要结论顺手复制或导出，刷新后不一定找得回。',
+      '让它先列计划、等你确认再执行，长任务更可控。',
+      '敏感内容尽量别粘进网页版，先脱敏或改用本地模型。',
     ],
     'zhTW': <String>[
       '提問時把背景、目標、輸出格式一次寫清，能顯著減少來回追問。',
@@ -153,6 +439,16 @@ const Map<String, Map<String, List<String>>> _tipTexts =
       '重要結論要求它指出原文位置或頁碼，便於溯源核對。',
       '同一話題先交代完整背景，後續用自然追問迭代，比反覆重寫長提示詞更省力。',
       '上傳含身分證、銀行卡、密碼等敏感資訊的檔案前先脫敏。',
+      '把專有名詞、時間範圍與口徑寫進問題裡，模型少猜一次。',
+      '回答太長時補一句「用 3 點摘要」，比重新提問省時。',
+      '不滿意先說清哪裡不對再讓它改，比整段重寫更省輸入。',
+      '把常用提示詞存成範本，下次只改變數就能重複使用。',
+      '資料計算讓它同時給公式與代入數值，方便複算。',
+      '多語內容讓它先給原文再給譯文，便於逐句核對。',
+      '長對話定期新開工作階段，避免舊上下文拖慢回應。',
+      '網頁版裡把重要結論順手複製或匯出，重新整理後不一定找得回。',
+      '讓它先列計畫、等你確認再執行，長任務更可控。',
+      '敏感內容盡量別貼進網頁版，先脫敏或改用本機模型。',
     ],
     'en': <String>[
       'State the background, goal and output format in one prompt to cut down on follow-up questions.',
@@ -161,6 +457,16 @@ const Map<String, Map<String, List<String>>> _tipTexts =
       'For key conclusions, ask it to point to the source location or page number so you can verify them.',
       'Give the full background once, then iterate with natural follow-ups instead of rewriting long prompts.',
       'Redact sensitive details such as ID numbers, bank cards and passwords before uploading a file.',
+      'Put proper nouns, time ranges and definitions into the question so the model guesses less.',
+      'When an answer is too long, add "Summarize in three bullets" instead of starting a new prompt.',
+      'If you are not satisfied, say exactly what is wrong and ask for a fix rather than rewriting the whole thing.',
+      'Save frequent prompts as templates so next time you only change the variables.',
+      'For calculations, ask for both the formula and the substituted values so you can recompute them.',
+      'For multilingual content, ask for the original first and the translation after, so you can check line by line.',
+      'Start a fresh conversation periodically in long chats so old context does not slow responses.',
+      'Copy or export important conclusions from web apps; a refresh may not bring them back.',
+      'Ask for a plan and wait for your confirmation before execution on long tasks.',
+      'Avoid pasting sensitive text into web apps; redact it first or use a local model instead.',
     ],
   },
 };
@@ -177,13 +483,49 @@ List<UsageTip> _tipsFor(
         UsageTip(appKey: appKey, text: text),
     ];
 
-/// 指定语言的全部贴士平坦列表，按应用分组顺序排列。
+/// 没有专属贴士的应用（含用户自定义绑定）也有带名字的贴士可看。
+///
+/// 模板只讲通用的提问方法，不编造该软件的具体功能，避免误导。
+List<UsageTip> _fallbackTips(String appKey, String displayName, String lang) {
+  final name = displayName.trim().isEmpty ? appKey : displayName.trim();
+  final texts = switch (lang) {
+    'zhTW' => <String>[
+      '在 $name 提問時，先寫清背景、目標與輸出格式，通常能少一輪追問。',
+      '把長問題拆成幾輪追問，比一次塞進超長提示詞更容易拿到可用答案。',
+      '重要結論請 $name 給出處或依據，方便自己回頭核對。',
+    ],
+    'en' => <String>[
+      'When prompting in $name, state the background, goal and output format up front; it usually saves a follow-up round.',
+      'Split a long question into a few follow-ups instead of one huge prompt; the answers tend to be more usable.',
+      'Ask $name to give sources or reasoning for important conclusions so you can verify them later.',
+    ],
+    _ => <String>[
+      '在 $name 里提问时，先写清背景、目标与输出格式，通常能少一轮追问。',
+      '把长问题拆成几轮追问，比一次性塞进超长提示词更容易得到可用答案。',
+      '重要结论让 $name 给出处或依据，方便自己回头核对。',
+    ],
+  };
+  return <UsageTip>[
+    for (final text in texts) UsageTip(appKey: appKey, text: text),
+  ];
+}
+
+/// 取某个应用的贴士：有专属就用专属，没有就生成带应用名的通用贴士。
+///
+/// 这是候选池与「全部贴士」面板的统一入口，保证任何 appKey 都有内容。
+List<UsageTip> tipsForApp(String appKey, String lang, String displayName) {
+  final byLang = _tipTexts[appKey];
+  if (byLang != null) return _tipsFor(appKey, byLang, lang);
+  return _fallbackTips(appKey, displayName, lang);
+}
+
+/// 指定语言的全部专属贴士平坦列表，按应用分组顺序排列。
 List<UsageTip> usageTipsFor(String lang) => <UsageTip>[
       for (final entry in _tipTexts.entries)
         ..._tipsFor(entry.key, entry.value, lang),
     ];
 
-/// 指定语言、按真实 appKey 聚合的贴士，供「全部」面板与候选池使用。
+/// 指定语言、按真实 appKey 聚合的专属贴士，供「全部」面板与候选池使用。
 Map<String, List<UsageTip>> allSoftTipsFor(String lang) =>
     <String, List<UsageTip>>{
       for (final entry in _tipTexts.entries)

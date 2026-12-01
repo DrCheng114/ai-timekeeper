@@ -19,6 +19,7 @@ import 'services/single_instance.dart';
 import 'services/tray_service.dart';
 import 'services/window_service.dart';
 import 'services/win32_ffi.dart';
+import 'ui/app_theme.dart';
 import 'ui/home_page.dart';
 
 /// 固定 AppUserModelID，须与 setup.iss 的 [Icons] 段一致。
@@ -212,6 +213,9 @@ Future<void> main() async {
   // 语言切换时让托盘菜单/提示即时换文案，无需重启。
   recorder.onLanguageChanged = (lang) =>
       trayService.updateStrings(Strings.fromId(lang));
+  // 横/竖版切换时同步窗口尺寸与最小尺寸。
+  recorder.onLayoutChanged = (layout) =>
+      unawaited(windowService.applyLayout(layout));
   // 纯内存触发信号：托盘左键 -> HomePage 横幅，不写 config、不落盘。
   final bannerTrigger = ValueNotifier<int>(0);
   var exiting = false;
@@ -325,7 +329,13 @@ Future<void> main() async {
     // 托盘失败时静默启动也不能把窗口藏起来，否则程序既无托盘也无窗口。
     showOnStart: !silentAtStart || !trayReady,
     title: shellStrings.windowTitle,
+    layout: recorder.config.layout,
+    backgroundColor: AppPalette.forSkin(recorder.config.skin).background,
   );
+  // 窗口已创建：显式给任务栏设大/小图标（旧 ICO 全是 PNG 条目，
+  // LoadIcon 读不出来会导致任务栏显示空白方块）。
+  final iconApplied = Win32Ffi.applyWindowIcon();
+  Logger.info('main', '任务栏图标设置 applied=$iconApplied');
 
   recorder.incrementLaunchCount();
   recorder.setInstallAt(formatDateKey(DateTime.now()));
@@ -368,27 +378,21 @@ Future<void> main() async {
   );
 }
 
-ThemeMode _themeModeOf(AppThemeMode mode) => switch (mode) {
-  AppThemeMode.system => ThemeMode.system,
-  AppThemeMode.light => ThemeMode.light,
-  AppThemeMode.dark => ThemeMode.dark,
-};
-
-/// light / dark 两套主题共用一套调色板扩展，界面只认 AppPalette。
-ThemeData _buildTheme(Brightness brightness) {
-  final palette = brightness == Brightness.dark
-      ? AppPalette.dark
-      : AppPalette.light;
+/// 每套皮肤生成一份 ThemeData：亮度、语义色、渐变背景都由皮肤决定。
+/// 背景装饰画在 SkinBackdrop 里，Scaffold 本身保持透明。
+ThemeData _buildTheme(AppSkin skin) {
+  final palette = AppPalette.forSkin(skin);
+  final brightness = skin.isDark ? Brightness.dark : Brightness.light;
   final base = ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFF4F6BFF),
+      seedColor: palette.accent,
       brightness: brightness,
     ),
   );
   return base.copyWith(
-    scaffoldBackgroundColor: palette.background,
+    scaffoldBackgroundColor: Colors.transparent,
     extensions: <ThemeExtension<dynamic>>[palette],
     snackBarTheme: SnackBarThemeData(
       backgroundColor: palette.inverseSurface,
@@ -450,9 +454,11 @@ class AiTimekeeperApp extends StatelessWidget {
           navigatorKey: navigatorKey,
           title: Strings.fromId(recorder.config.lang).windowTitle,
           debugShowCheckedModeBanner: false,
-          theme: _buildTheme(Brightness.light),
-          darkTheme: _buildTheme(Brightness.dark),
-          themeMode: _themeModeOf(recorder.config.themeMode),
+          theme: _buildTheme(recorder.config.skin),
+          darkTheme: _buildTheme(recorder.config.skin),
+          themeMode: recorder.config.skin.isDark
+              ? ThemeMode.dark
+              : ThemeMode.light,
           home: HomePage(
             recorder: recorder,
             trayAvailable: trayAvailable,

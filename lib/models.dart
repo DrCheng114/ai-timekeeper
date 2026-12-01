@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.3.0';
+const String kAppVersion = '2.4.0';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。
@@ -81,6 +81,12 @@ const double kWindowWidth = 460;
 const double kWindowHeight = 780;
 const double kWindowMinWidth = 380;
 const double kWindowMinHeight = 620;
+
+/// 横版（宽屏双栏）布局的窗口尺寸。切换布局时由 WindowService 应用。
+const double kLandscapeWindowWidth = 980;
+const double kLandscapeWindowHeight = 680;
+const double kLandscapeWindowMinWidth = 760;
+const double kLandscapeWindowMinHeight = 560;
 
 // ---------------------------------------------------------------------------
 // 计时阈值（毫秒）
@@ -193,6 +199,9 @@ const String kAutostartValueName = '问记';
 const String kLegacyAutostartValueName = 'AI Timekeeper';
 
 /// 界面主题：跟随系统 / 浅色 / 深色。
+///
+/// v2.4 起外观由 [AppSkin] 决定，这个字段只为兼容旧 config.json 保留，
+/// 不再驱动 MaterialApp 的亮度；旧值仍会被正常读写，不会造成解析失败。
 enum AppThemeMode { system, light, dark }
 
 extension AppThemeModeLabel on AppThemeMode {
@@ -211,6 +220,53 @@ extension AppThemeModeLabel on AppThemeMode {
       _ => AppThemeMode.system,
     };
   }
+}
+
+/// 界面皮肤：每套都有自己的渐变背景、语义色与装饰图案。
+///
+/// aurora / rose 是浅色系，starry / pureBlack 是深色系，pureWhite 是浅色。
+/// 纯黑与纯白刻意不加任何装饰，留给喜欢极简的用户。
+enum AppSkin { aurora, rose, starry, pureBlack, pureWhite }
+
+extension AppSkinId on AppSkin {
+  String get id => name;
+
+  bool get isDark => switch (this) {
+    AppSkin.aurora || AppSkin.rose || AppSkin.pureWhite => false,
+    AppSkin.starry || AppSkin.pureBlack => true,
+  };
+
+  static AppSkin fromId(Object? value) => switch (value) {
+    'rose' => AppSkin.rose,
+    'starry' => AppSkin.starry,
+    'pureBlack' => AppSkin.pureBlack,
+    'pureWhite' => AppSkin.pureWhite,
+    _ => AppSkin.aurora,
+  };
+}
+
+/// 主界面排布：横版双栏（默认）或竖版单栏。
+enum AppLayout { landscape, portrait }
+
+extension AppLayoutId on AppLayout {
+  String get id => name;
+
+  bool get isLandscape => this == AppLayout.landscape;
+
+  /// 切换布局时窗口要用的初始/最小尺寸。
+  (double, double) get size => switch (this) {
+    AppLayout.landscape => (kLandscapeWindowWidth, kLandscapeWindowHeight),
+    AppLayout.portrait => (kWindowWidth, kWindowHeight),
+  };
+
+  (double, double) get minSize => switch (this) {
+    AppLayout.landscape =>
+      (kLandscapeWindowMinWidth, kLandscapeWindowMinHeight),
+    AppLayout.portrait => (kWindowMinWidth, kWindowMinHeight),
+  };
+
+  static AppLayout fromId(Object? value) =>
+      value == 'portrait' ? AppLayout.portrait : AppLayout.landscape;
 }
 
 /// 形象目录名，位于数据目录下。
@@ -407,6 +463,8 @@ const Map<String, BuiltInApp> kBuiltInAiApps = <String, BuiltInApp>{
     displayName: '智谱清言',
     exeBases: <String>['chatglm', 'glm', 'glmpc', 'zhipu'],
   ),
+  // 智谱开放平台控制台（bigmodel.cn）只有网页端，独立成一行统计。
+  'bigmodel': BuiltInApp(displayName: '智谱开放平台', exeBases: <String>[]),
   'metaso': BuiltInApp(displayName: '秘塔', exeBases: <String>['metaso']),
   'yuewen': BuiltInApp(displayName: '跃问', exeBases: <String>['yuewen']),
   'hailuo': BuiltInApp(displayName: '海螺', exeBases: <String>['hailuo']),
@@ -491,48 +549,121 @@ const Map<String, Map<String, String>> kTitleDisplayNames =
 // 网页端 AI 识别
 // ---------------------------------------------------------------------------
 
-/// 常见浏览器的 exe 基名。命中这些进程时才允许按窗口标题识别网页版 AI。
+/// 常见浏览器的 exe 基名。命中这些进程时直接允许按窗口标题识别网页版 AI。
 ///
-/// 只列浏览器外壳，不含 AI 客户端自带的 WebView（它们本就在内置名单里）。
-/// 收窄到这里是为了把「读标题」的可能范围压到最小：非浏览器窗口一概不读标题。
+/// 这份名单只是「快速通道」：v2.4 起改成以窗口类名为主判定（见
+/// [isBrowserWindowClass]），任何基于 Chromium / Gecko 的浏览器——包括
+/// Tabbit、夸克、Arc 等小众分支——都不需要预先列进名单。
 const Set<String> kWebBrowsers = <String>{
-  'chrome',
-  'msedge',
-  'firefox',
-  'brave',
-  'opera',
-  'vivaldi',
-  'chrome_canary',
-  '360chrome',
-  'qqbrowser',
-  'sogouexplorer',
+  'chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi',
+  'chrome_canary', 'chrome beta', 'chrome dev', 'chromium',
+  'msedge beta', 'msedge dev', 'msedge canary',
+  '360chrome', '360se', '360browser', 'qqbrowser', 'sogouexplorer',
+  'tabbit', 'quark', 'ucbrowser', 'uc', 'liebao', 'maxthon',
+  'baidubrowser', 'yandex', 'yandexbrowser', 'arc', 'thorium',
+  'supermium', 'centbrowser', 'waterfox', 'librewolf', 'palemoon',
+  'seamonkey', 'floorp', 'zen', 'whale', 'kiwi',
+};
+
+/// 进程名里出现这些片段时，也当成浏览器外壳。
+///
+/// 判定放得很宽，但只是「允许读标题」：最终是否计时仍要看标题能不能命中
+/// [kWebAiTitleRules]；不读网页内容、不落盘、不进日志。
+const Set<String> kBrowserNameHints = <String>{
+  'chrome', 'chromium', 'edge', 'browser', 'firefox', 'gecko',
+  'webkit', 'tabbit', 'quark', 'ucbrowser', 'sogou', 'liebao',
+  'maxthon', 'yandex', 'vivaldi', 'brave', 'opera', 'tor',
+  'waterfox', 'librewolf', 'supermium', 'thorium', 'centbrowser',
+  'seamonkey', 'floorp', 'whale', 'arc',
+};
+
+/// 浏览器窗口类名（小写）。
+///
+/// Chromium 系（Chrome / Edge / Tabbit / 夸克 / Arc / Brave ...）统一用
+/// `Chrome_WidgetWin_1`，Firefox 系用 `MozillaWindowClass`。这比枚举进程名
+/// 可靠得多：换一个国产浏览器、换一个版本，都不用改名单。
+const Set<String> kBrowserWindowClasses = <String>{
+  'chrome_widgetwin_0',
+  'chrome_widgetwin_1',
+  'chrome_widgetwin_2',
+  'mozillawindowclass',
+  'mozilladialogclass',
 };
 
 /// 网页标题关键字 -> appKey。全部小写，按标题片段匹配（contains）。
 ///
 /// 每条关键字必须足够独特，避免把普通网页误判成 AI。顺序无关：取最长匹配的
-/// 一条，防止「通义千问」被更短的「千问」抢先命中。
+/// 一条，防止「通义千问」被更短的「千问」抢先命中。v2.4 补齐了智谱开放
+/// 平台（bigmodel.cn 控制台标题里通常只有「智谱AI开放平台」，没有「清言」）
+/// 以及各家产品的英文 / 别名写法。
 const Map<String, String> kWebAiTitleRules = <String, String>{
+  // 智谱开放平台 / BigModel / 智谱清言 / GLM。
+  '智谱ai开放平台': 'bigmodel',
+  '智谱开放平台': 'bigmodel',
+  'zhipu ai': 'bigmodel',
+  'bigmodel': 'bigmodel',
+  '智谱ai': 'bigmodel',
+  '智谱清言': 'chatglm',
+  'chatglm': 'chatglm',
+  'zhipu': 'chatglm',
+  'glm': 'chatglm',
+  '智谱': 'chatglm',
+  // 阿里通义千问。
   '通义千问': 'qwenwork',
+  'tongyi': 'qwenwork',
+  'qwen': 'qwenwork',
+  '通义': 'qwenwork',
+  '千问': 'qwenwork',
+  // DeepSeek。
+  'deepseek harness': 'dsh',
   'deepseek': 'deepseek',
+  '深度求索': 'deepseek',
+  // 海外三家。
   'chatgpt': 'chatgpt',
+  'openai': 'chatgpt',
   'claude': 'claude',
+  'anthropic': 'claude',
   'gemini': 'gemini',
+  'google bard': 'gemini',
+  // 国内其它网页端。
   '豆包': 'doubao',
   'doubao': 'doubao',
   'kimi': 'kimi',
-  '千问': 'qwenwork',
-  'qwen': 'qwenwork',
-  '智谱清言': 'chatglm',
-  'chatglm': 'chatglm',
-  '文心一言': 'ernie',
-  'ernie': 'ernie',
+  'moonshot': 'kimi',
+  '月之暗面': 'kimi',
   '腾讯元宝': 'yuanbao',
+  'yuanbao': 'yuanbao',
+  '元宝': 'yuanbao',
+  '文心一言': 'ernie',
+  'yiyan': 'ernie',
+  'ernie': 'ernie',
+  '文心': 'ernie',
   '秘塔': 'metaso',
+  'metaso': 'metaso',
+  '跃问': 'yuewen',
+  'yuewen': 'yuewen',
+  '海螺': 'hailuo',
+  'hailuo': 'hailuo',
+  'workbuddy': 'workbuddy',
+  'trae': 'trae',
 };
 
-/// 进程 appKey 是否是已知浏览器。
-bool isWebBrowser(String appKey) => kWebBrowsers.contains(appKey);
+/// 进程 appKey 是否在已知浏览器名单，或名字里带浏览器内核片段。
+bool isWebBrowser(String appKey) {
+  if (kWebBrowsers.contains(appKey)) return true;
+  for (final hint in kBrowserNameHints) {
+    if (appKey.contains(hint)) return true;
+  }
+  return false;
+}
+
+/// 窗口类名是否是浏览器外壳。类名只是窗口类型标识，不含页面内容。
+bool isBrowserWindowClass(String? windowClass) {
+  if (windowClass == null || windowClass.isEmpty) return false;
+  final lower = windowClass.toLowerCase();
+  if (kBrowserWindowClasses.contains(lower)) return true;
+  return lower.contains('chrome_widgetwin') || lower.contains('mozillawindow');
+}
 
 /// 从网页标题里识别 AI 产品；识别不到返回 null。
 ///
@@ -552,6 +683,21 @@ String? webAiKeyFromTitle(String? title) {
   return best;
 }
 
+/// 命中标题规则的那条关键字，仅用于「网页识别自检」展示，不落盘。
+String? webAiMatchKeyword(String? title) {
+  if (title == null || title.isEmpty) return null;
+  final lower = title.toLowerCase();
+  String? best;
+  var bestLen = 0;
+  for (final entry in kWebAiTitleRules.entries) {
+    if (lower.contains(entry.key) && entry.key.length > bestLen) {
+      best = entry.key;
+      bestLen = entry.key.length;
+    }
+  }
+  return best;
+}
+
 /// 内置名单的产品名，按声明顺序拼成一行，给界面说明文字用。
 String get kBuiltInAppNames =>
     kBuiltInAiApps.values.map((app) => app.displayName).join('、');
@@ -563,6 +709,7 @@ const Map<String, String> _builtInAppNamesZhTW = <String, String>{
   'ernie': '文心一言',
   'yuanbao': '騰訊元寶',
   'chatglm': '智譜清言',
+  'bigmodel': '智譜開放平台',
   'metaso': '秘塔',
   'yuewen': '躍問',
   'hailuo': '海螺',
@@ -586,6 +733,7 @@ const Map<String, String> _builtInAppNamesEn = <String, String>{
   'ernie': 'Ernie Bot',
   'yuanbao': 'Tencent Yuanbao',
   'chatglm': 'Zhipu Qingyan',
+  'bigmodel': 'Zhipu BigModel',
   'metaso': 'Mita',
   'yuewen': 'Yuewen',
   'hailuo': 'Hailuo',
@@ -1129,6 +1277,8 @@ class AppConfig {
     this.typingThresholdMs = kTypingThresholdMs,
     this.awayThresholdMs = kAwayThresholdMs,
     this.themeMode = AppThemeMode.system,
+    this.skin = AppSkin.aurora,
+    this.layout = AppLayout.landscape,
     this.windowBindings = const <WindowBinding>[],
     this.autostartEnabled = false,
     this.hasCompletedOnboarding = false,
@@ -1173,6 +1323,8 @@ class AppConfig {
         kAwayMaxMs,
       ),
       themeMode: AppThemeModeLabel.fromId(json['themeMode']),
+      skin: AppSkinId.fromId(json['skin']),
+      layout: AppLayoutId.fromId(json['layout']),
       windowBindings: _windowBindingList(json['windowBindings']),
       autostartEnabled: json['autostartEnabled'] == true,
       hasCompletedOnboarding: json['hasCompletedOnboarding'] == true,
@@ -1223,8 +1375,14 @@ class AppConfig {
   /// 键盘距现在多久之后算「已离开」，默认 120000ms（2 分钟）。
   final int awayThresholdMs;
 
-  /// 界面主题偏好，默认跟随系统。
+  /// 界面主题偏好，默认跟随系统。v2.4 起仅作旧配置兼容，外观由 [skin] 决定。
   final AppThemeMode themeMode;
+
+  /// 界面皮肤（渐变配色 + 装饰），默认极光。
+  final AppSkin skin;
+
+  /// 主界面排布，默认横版双栏。
+  final AppLayout layout;
 
   /// 用户手动建立的窗口绑定，按顺序匹配，先命中先用。
   final List<WindowBinding> windowBindings;
@@ -1305,6 +1463,8 @@ class AppConfig {
     int? typingThresholdMs,
     int? awayThresholdMs,
     AppThemeMode? themeMode,
+    AppSkin? skin,
+    AppLayout? layout,
     List<WindowBinding>? windowBindings,
     bool? autostartEnabled,
     bool? hasCompletedOnboarding,
@@ -1336,6 +1496,8 @@ class AppConfig {
       typingThresholdMs: typingThresholdMs ?? this.typingThresholdMs,
       awayThresholdMs: awayThresholdMs ?? this.awayThresholdMs,
       themeMode: themeMode ?? this.themeMode,
+      skin: skin ?? this.skin,
+      layout: layout ?? this.layout,
       windowBindings: windowBindings ?? this.windowBindings,
       autostartEnabled: autostartEnabled ?? this.autostartEnabled,
       hasCompletedOnboarding:
@@ -1416,6 +1578,8 @@ class AppConfig {
     'typingThresholdMs': typingThresholdMs,
     'awayThresholdMs': awayThresholdMs,
     'themeMode': themeMode.id,
+    'skin': skin.id,
+    'layout': layout.id,
     'windowBindings': windowBindings
         .map((binding) => binding.toJson())
         .toList(growable: false),
