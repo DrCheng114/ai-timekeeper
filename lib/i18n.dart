@@ -381,7 +381,7 @@ class Strings {
     'companionSectionTitle': <String>['今日陪伴', '今日陪伴', 'Today with you'],
     'companionHostName': <String>['问记娘', '問記娘', 'Wenji'],
     'companionHostBadge': <String>['正主', '正主', 'Host'],
-    'companionSwitchHint': <String>['点一下头像，换她来说', '點一下頭像，換她來說', 'Tap a portrait to let her speak'],
+    'companionSwitchHint': <String>['点一下头像，换她来说 · 滚轮左右切换', '點一下頭像，換她來說 · 滾輪左右切換', 'Tap a portrait to let her speak · scroll to switch'],
     'companionEmptyLine': <String>['今天还没什么想说的……', '今天還沒什麼想說的……', 'Nothing to say just yet...'],
     'companionManageButton': <String>['形象', '形象', 'Art'],
     'companionManageTitle': <String>['AI 娘形象管理', 'AI 娘形象管理', 'Companion art'],
@@ -400,6 +400,34 @@ class Strings {
     'companionStyleChibi': <String>['Q 版', 'Q 版', 'Chibi'],
     'companionStyleAdult': <String>['正常比例', '正常比例', 'Full proportion'],
     'companionOriginalNotice': <String>['AI 娘形象均为本项目原创绘制，与各 AI 产品官方形象无关；自定义图片由用户自行提供。', 'AI 娘形象均為本專案原創繪製，與各 AI 產品官方形象無關；自訂圖片由使用者自行提供。', 'All companion artwork is original to this project and unrelated to any official AI product art; custom images are supplied by the user.'],
+    'companionGalleryButton': <String>['图鉴', '圖鑑', 'Gallery'],
+    'companionGalleryTitle': <String>['AI 娘图鉴', 'AI 娘圖鑑', 'Companion gallery'],
+    'companionGalleryLocked': <String>['未解锁', '未解鎖', 'Locked'],
+    'companionGalleryHint': <String>['只有问记检测到对应的 AI 软件，才会解锁对应的 AI 娘。点上方切换 Q 版 / 正常比例。', '只有問記偵測到對應的 AI 軟體，才會解鎖對應的 AI 娘。點上方切換 Q 版 / 正常比例。', 'A companion unlocks only when wenji detects the matching AI app. Switch chibi / full proportion above.'],
+    'companionGalleryEmpty': <String>['还没有解锁任何 AI 娘，去打开一个 AI 软件试试吧。', '還沒有解鎖任何 AI 娘，去開啟一個 AI 軟體試試吧。', 'No companions unlocked yet. Open an AI app to meet one.'],
+    'companionWelcomeFallback': <String>['初次见面，请多指教。', '初次見面，請多指教。', 'Nice to meet you.'],
+    'companionGalleryBond': <String>['亲密度', '親密度', 'Bond'],
+    'companionWelcome_doubao': <String>['「豆包来啦～有什么想聊的，尽管丢给我。」', '「豆包來啦～有什麼想聊的，儘管丟給我。」', 'Doubao is here~ Toss me anything you want to talk about.'],
+    'companionWelcome_kimi': <String>['「初次见面，我是 Kimi。再长的材料，我也陪你读完。」', '「初次見面，我是 Kimi。再長的材料，我也陪你讀完。」', 'Nice to meet you, I am Kimi. However long the document, I will read it with you.'],
+    'companionWelcome_qwenwork': <String>['「通义报到～今天想先理清楚哪件事？」', '「通義報到～今天想先理清楚哪件事？」', 'Qwen reporting in~ What shall we sort out first today?'],
+    'companionWelcome_ernie': <String>['「文心见过啦。想写点什么，我给你磨墨。」', '「文心見過啦。想寫點什麼，我給你磨墨。」', 'Ernie greets you. Whenever you write, I will prepare the ink.'],
+    'companionWelcome_yuanbao': <String>['「元宝来喽！今天也要顺顺利利呀。」', '「元寶來嘍！今天也要順順利利呀。」', 'Yuanbao is here! May everything go smoothly today.'],
+    'companionWelcome_chatglm': <String>['「智谱初次见面。先把问题拆开，我们慢慢来。」', '「智譜初次見面。先把問題拆開，我們慢慢來。」', 'ChatGLM, nice to meet you. Let us break the problem down, step by step.'],
+    'companionWelcome_bigmodel': <String>['「你好，我是 bigmodel 家的。接口也好，模型也好，都在。」', '「你好，我是 bigmodel 家的。介面也好，模型也好，都在。」', 'Hello, I am from bigmodel. APIs and models are all right here.'],
+    'companionWelcome_metaso': <String>['「秘塔报到。要找什么资料，我陪你翻到底。」', '「秘塔報到。要找什麼資料，我陪你翻到底。」', 'Metaso reporting in. Whatever you are searching for, I will dig with you.'],
+    'companionWelcome_yuewen': <String>['「阅文来啦，故事从这里开始。」', '「閱文來啦，故事從這裡開始。」', 'Yuewen is here. The story starts right here.'],
+    'companionWelcome_hailuo': <String>['「海螺听见你啦，慢慢说，我不急。」', '「海螺聽見你啦，慢慢說，我不急。」', 'Hailuo hears you. Take your time, I am not in a hurry.'],
+    'companionWelcome_cherry_studio': <String>['「Cherry 来啦～今天想用哪个模型陪你？」', '「Cherry 來啦～今天想用哪個模型陪你？」', 'Cherry is here~ Which model shall keep you company today?'],
+    'companionWelcome_chatbox': <String>['「聊天框已就位，想聊多久都行。」', '「聊天框已就位，想聊多久都行。」', 'Chatbox is ready. We can talk as long as you like.'],
+    'companionWelcome_lm_studio': <String>['「本地也能跑模型哦，我是 LM Studio。」', '「本機也能跑模型喔，我是 LM Studio。」', 'Models can run locally too. I am LM Studio.'],
+    'companionWelcome_ollama': <String>['「初次见面，我住在本机，不联网也很自在。」', '「初次見面，我住在本機，不聯網也很自在。」', 'Nice to meet you. I live on this machine, quite happy offline.'],
+    'companionWelcome_workbuddy': <String>['「工作搭子到位，今天一起把活干完。」', '「工作搭子到位，今天一起把活幹完。」', 'Your work buddy is here. Let us finish the work together today.'],
+    'companionWelcome_trae': <String>['「Trae 上线！写代码这事儿，我陪你敲。」', '「Trae 上線！寫程式這事兒，我陪你敲。」', 'Trae online! I will keep you company while you code.'],
+    'companionWelcome_dsh': <String>['「初次见面，命令行这边交给我。」', '「初次見面，命令列這邊交給我。」', 'Nice to meet you. Leave the command line to me.'],
+    'companionWelcome_deepseek': <String>['「DeepSeek 来啦。想深一点，我就陪你想深一点。」', '「DeepSeek 來啦。想深一點，我就陪你想深一點。」', 'DeepSeek is here. Think as deep as you like, I will go with you.'],
+    'companionWelcome_chatgpt': <String>['「嗨，初次见面。有什么想一起捋一捋的？」', '「嗨，初次見面。有什麼想一起捋一捋的？」', 'Hi, nice to meet you. What shall we work through together?'],
+    'companionWelcome_claude': <String>['「Claude 见过啦。给我一段长文，我慢慢读给你听。」', '「Claude 見過啦。給我一段長文，我慢慢讀給你聽。」', 'Claude greets you. Give me a long text and I will read it through with you.'],
+    'companionWelcome_gemini': <String>['「双子星到齐，初次见面请多指教。」', '「雙子星到齊，初次見面請多指教。」', 'Both stars have arrived. Nice to meet you.'],
     'companionLineHost': <String>['这些小贴士收好啦～', '這些小提示收好啦～', 'Here are some tips for you~'],
     'companionLineRelay': <String>['有位朋友托我带句话～', '有位朋友託我帶句話～', 'A friend asked me to pass this on~'],
     'companionLineProud': <String>['今天陪你最久的是我哦。', '今天陪你最久的是我喔。', 'I kept you company the longest today.'],
@@ -497,6 +525,37 @@ class Strings {
 
   String companionStyleLabel(String id) =>
       id == 'adult' ? companionStyleAdult : companionStyleChibi;
+
+  String get companionGalleryButton => _t('companionGalleryButton');
+  String get companionGalleryTitle => _t('companionGalleryTitle');
+  String get companionGalleryLocked => _t('companionGalleryLocked');
+  String get companionGalleryHint => _t('companionGalleryHint');
+  String get companionGalleryEmpty => _t('companionGalleryEmpty');
+  String get companionWelcomeFallback => _t('companionWelcomeFallback');
+  String get companionGalleryBond => _t('companionGalleryBond');
+
+  String companionGalleryProgress(int owned, int total) => switch (lang) {
+        AppLang.en => '$owned / $total unlocked',
+        AppLang.zhTW => '已解鎖 $owned / $total',
+        AppLang.zhCN => '已解锁 $owned / $total',
+      };
+
+  String companionGalleryUnlockHint(String app) => switch (lang) {
+        AppLang.en => 'Open $app to unlock',
+        AppLang.zhTW => '啟動 $app 後解鎖',
+        AppLang.zhCN => '启动 $app 后解锁',
+      };
+
+  String companionUnlockedBanner(String app) => switch (lang) {
+        AppLang.en => 'New companion: $app',
+        AppLang.zhTW => '新夥伴解鎖：$app',
+        AppLang.zhCN => '新伙伴解锁：$app',
+      };
+
+  /// 某位 AI 娘的「初次见面」欢迎语；没有专属文案时回落到通用一句。
+  String companionWelcome(String appKey) =>
+      _messages['companionWelcome_${appKey.replaceAll(' ', '_')}']?[lang.index] ??
+      companionWelcomeFallback;
 
   String get windowTitle => _t('windowTitle');
   String get statusTyping => _t('statusTyping');

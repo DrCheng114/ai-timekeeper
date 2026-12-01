@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.6.0';
+const String kAppVersion = '2.7.0';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。
@@ -271,7 +271,7 @@ extension AppLayoutId on AppLayout {
 
 /// AI 娘形象画风：Q 版（大头）或正常比例端庄立绘。
 ///
-/// 两套都由代码程序化绘制，用户也可为本机某个 AI 娘放自定义图片覆盖；
+/// 两套都是本项目原创立绘，用户也可为本机某个 AI 娘放自定义图片覆盖；
 /// 问记娘（[kCompanionHostId]）永远只用内置形象，不接受覆盖。
 enum CompanionArtStyle { chibi, adult }
 
@@ -288,6 +288,10 @@ const String kCompanionHostId = 'wenji';
 /// AI 娘自定义形象目录名，位于数据目录下，与 avatars 平级。
 /// 项目不内置、不分发、不上传这里的任何图片，只在本机读取。
 const String kCompanionsDirName = 'companions';
+
+/// 集卡解锁记录文件名，位于数据根目录下（不在 records/ 里，不会被 90 天清理误删）。
+/// 内容是已解锁的 appKey 字符串数组；问记娘不写入，永远默认解锁。
+const String kCompanionUnlockFileName = 'companions_unlocked.json';
 
 /// 自定义形象支持的扩展名，按优先级找第一个存在的文件。
 const List<String> kCompanionImageExts = <String>[

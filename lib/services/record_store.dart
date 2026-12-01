@@ -59,8 +59,52 @@ class RecordStore {
     '${root.path}${Platform.pathSeparator}$kCompanionsDirName',
   );
 
+  /// 集卡解锁记录文件：与 records 平级，不会被 [pruneOlderThan] 误删。
+  File get companionUnlockFile => File(
+    '${root.path}${Platform.pathSeparator}$kCompanionUnlockFileName',
+  );
+
+  /// 读已解锁的 appKey。文件不存在 / 损坏一律返回空集合，绝不抛异常。
+  Future<Set<String>> loadCompanionUnlocks() async {
+    final file = companionUnlockFile;
+    try {
+      if (!await file.exists()) return <String>{};
+      final raw = await _readTextWithRetry(file, 'AI 娘解锁记录');
+      if (raw == null) return <String>{};
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        Logger.warn('store', 'AI 娘解锁记录不是数组，按空集合处理');
+        return <String>{};
+      }
+      return decoded.map((Object? e) => e.toString()).toSet();
+    } catch (error, stackTrace) {
+      Logger.error('store', '读取 AI 娘解锁记录失败', error, stackTrace);
+      return <String>{};
+    }
+  }
+
+  /// 写解锁记录，同样走临时文件 + 改名；排序后落盘便于手工查看与比对。
+  Future<void> saveCompanionUnlocks(Iterable<String> keys) async {
+    final target = companionUnlockFile;
+    if (!await root.exists()) await root.create(recursive: true);
+    final temp = File(_tempPath(target));
+    final list = keys.toList()..sort();
+    try {
+      await temp.writeAsString(jsonEncode(list), flush: true);
+      await temp.rename(target.path);
+    } catch (error, stackTrace) {
+      try {
+        if (await temp.exists()) await temp.delete();
+      } catch (_) {
+        // 临时文件清理失败不影响主流程。
+      }
+      Logger.error('store', '写入 AI 娘解锁记录失败 ${target.path}', error, stackTrace);
+      rethrow;
+    }
+  }
+
   /// 某 AI 娘某画风的自定义图片路径；不存在、超限或是问记娘时返回 null。
-  /// 找不到就回退到内置程序化绘制，界面永远不会因为缺图而空白。
+  /// 找不到就回退到内置立绘，界面永远不会因为缺图而空白。
   String? companionImagePath(String appKey, CompanionArtStyle style) {
     if (appKey == kCompanionHostId || appKey.isEmpty) return null;
     final base = companionFileName(appKey, style);

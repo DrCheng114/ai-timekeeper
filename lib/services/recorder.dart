@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../models.dart';
+import 'ai_companions.dart';
 import 'ai_detector.dart';
 import 'record_store.dart';
 import 'win32_ffi.dart';
@@ -94,6 +95,22 @@ class Recorder extends ChangeNotifier {
   /// 界面语言切换后的外部通知（如托盘重建菜单）；由 main 注入。
   void Function(String lang)? onLanguageChanged;
 
+  /// 集卡：已解锁的 AI 娘 appKey。问记娘永远在场，不写入解锁文件。
+  Set<String> _unlockedCompanions = <String>{kCompanionHostId};
+
+  /// 首次运行 v2.7 的历史回填是否已尝试过，避免每次刷新都读一遍文件。
+  bool _unlockMigrationTried = false;
+
+  /// 新解锁一位 AI 娘时通知界面播放「初次见面」欢迎语；由 HomePage 注入。
+  void Function(String appKey)? onCompanionUnlocked;
+
+  /// 只读快照，供 UI 过滤角色排与图鉴。
+  Set<String> get unlockedCompanions =>
+      Set<String>.unmodifiable(_unlockedCompanions);
+
+  bool isCompanionUnlocked(String appKey) =>
+      appKey == kCompanionHostId || _unlockedCompanions.contains(appKey);
+
   // 最近一个非本程序的前台窗口。只记信息，不做存活检测，退出后也不清空。
   OperationTarget? _target;
   int _lastExternalHwnd = 0;
@@ -169,6 +186,17 @@ class Recorder extends ChangeNotifier {
       Logger.error('init', 'recorder 载入失败（原始异常）', error, stackTrace);
       _today = DailyRecord.empty();
       _dirty = false;
+    }
+
+    // 集卡：先恢复已解锁名单，再扫头像。读失败不影响启动。
+    try {
+      final saved = await store.loadCompanionUnlocks();
+      _unlockedCompanions = <String>{
+        kCompanionHostId,
+        ...saved.where(kCompanionSpecs.containsKey),
+      };
+    } catch (error) {
+      Logger.warn('recorder', '恢复 AI 娘解锁名单失败 $error');
     }
 
     await _scanAvatars(store);
@@ -620,7 +648,58 @@ class Recorder extends ChangeNotifier {
     _applyConfig(_detector.config.copyWith(companionArtStyle: style));
   }
 
-  /// 某 AI 娘某画风的自定义图片路径；null 表示用内置程序化形象。
+  /// 集卡首次迁移：解锁文件还不存在时，把已有历史记录里出现过的 AI 娘
+  /// 静默解锁（不弹欢迎语），避免老用户升级后角色一夜之间全部消失。
+  /// 之后严格只按运行期检测逐个解锁。
+  Future<void> migrateCompanionUnlocks(List<DailyRecord> history) async {
+    final store = this.store;
+    if (store == null || _unlockMigrationTried) return;
+    _unlockMigrationTried = true;
+    try {
+      if (await store.companionUnlockFile.exists()) return;
+      final keys = <String>{..._unlockedCompanions};
+      for (final day in history) {
+        for (final app in day.apps.values) {
+          if (kCompanionSpecs.containsKey(app.appKey)) keys.add(app.appKey);
+        }
+      }
+      _unlockedCompanions = keys;
+      await store.saveCompanionUnlocks(
+        keys.where((String key) => key != kCompanionHostId),
+      );
+      _notifyIfOpen();
+      Logger.info('companion', '首次迁移：按历史记录静默解锁 ${keys.length} 位');
+    } catch (error) {
+      Logger.warn('companion', '首次迁移解锁名单失败 $error');
+    }
+  }
+
+  /// 首次检测到某 AI 软件时解锁对应角色；返回是否是「新」解锁。
+  /// 未知 appKey / 没有角色的应用 / 问记娘一律不解锁。
+  bool _tryUnlockCompanion(String? appKey) {
+    if (appKey == null || appKey.isEmpty || appKey == kCompanionHostId) {
+      return false;
+    }
+    if (!kCompanionSpecs.containsKey(appKey)) return false;
+    if (_unlockedCompanions.contains(appKey)) return false;
+    _unlockedCompanions.add(appKey);
+    final store = this.store;
+    if (store != null) {
+      unawaited(
+        store
+            .saveCompanionUnlocks(
+              _unlockedCompanions.where((String k) => k != kCompanionHostId),
+            )
+            .catchError((Object error) {
+          Logger.warn('companion', '解锁记录落盘失败 $error');
+        }),
+      );
+    }
+    _notifyIfOpen();
+    return true;
+  }
+
+  /// 某 AI 娘某画风的自定义图片路径；null 表示用内置立绘。
   /// 直接查文件系统，用户放进目录后刷新界面即生效，不需要额外缓存或重启。
   String? companionImageFor(String appKey, CompanionArtStyle style) =>
       store?.companionImagePath(appKey, style);
@@ -973,6 +1052,11 @@ class Recorder extends ChangeNotifier {
       windowTitle: titleForBinding,
       windowClass: windowClass,
     );
+
+    // 集卡：只有真正在前台检测到对应 AI 软件时才解锁，且只触发一次。
+    if (_tryUnlockCompanion(detected?.appKey)) {
+      onCompanionUnlocked?.call(detected!.appKey);
+    }
 
     // 两个时间戳各走各的来源：键盘来自 16ms 轮询的按下状态，指针来自
     // 1 秒窗口内的累计位移，不再共用一个变量。

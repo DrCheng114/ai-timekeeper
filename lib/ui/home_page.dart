@@ -21,6 +21,7 @@ import '../services/recorder.dart';
 import '../services/win32_ffi.dart';
 import 'app_theme.dart';
 import 'companion_card.dart';
+import 'companion_gallery.dart';
 import 'companion_painter.dart';
 
 /// 调色板、渐变背景与装饰层统一放在 app_theme.dart。
@@ -104,6 +105,13 @@ class _HomePageState extends State<HomePage> {
   /// 用户在角色排里手动点选的说话者；null 表示跟随自动轮播。
   String? _selectedSpeakerKey;
 
+  /// 集卡：鼠标是否悬停在 AI 娘卡片区域（悬停时锁住该栏的垂直滚动）。
+  bool _companionHover = false;
+
+  /// 刚解锁的角色，用于卡片顶部横幅；8 秒后自动消失。
+  String? _justUnlockedKey;
+  Timer? _unlockBannerTimer;
+
   /// 本届名册（正主 + 全部客人），由年度记录聚合，初始化给空名册。
   late CompanionRoster _companionRoster;
 
@@ -143,6 +151,7 @@ class _HomePageState extends State<HomePage> {
     widget.bannerTrigger.addListener(_onBannerTriggered);
     _installReminderHandler();
     widget.recorder.incrementSettingsOpenCount();
+    widget.recorder.onCompanionUnlocked = _onCompanionUnlocked;
     // 启动先取一条，避免切到英文后卡片正文留空。
     _companionRoster = buildCompanionRoster(
       const <DailyRecord>[],
@@ -179,8 +188,10 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     widget.bannerTrigger.removeListener(_onBannerTriggered);
     widget.recorder.onReminder = null;
+    widget.recorder.onCompanionUnlocked = null;
     _bannerTimer?.cancel();
     _tipsTimer?.cancel();
+    _unlockBannerTimer?.cancel();
     super.dispose();
   }
 
@@ -1008,10 +1019,40 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// 集卡：前台检测到新 AI 软件并解锁后，立刻让新角色出场说欢迎语。
+  void _onCompanionUnlocked(String appKey) {
+    if (!mounted) return;
+    final config = widget.recorder.config;
+    final strings = Strings.fromId(config.lang);
+    final display = widget.recorder.snapshot.currentAppName ?? appKey;
+    final name = localizedDisplayName(appKey, display, config.lang);
+    setState(() {
+      _justUnlockedKey = appKey;
+      _selectedSpeakerKey = appKey;
+      _currentSpoken = SpokenTip(
+        appKey: appKey,
+        speakerName: name,
+        text: strings.companionWelcome(appKey),
+        lang: config.lang,
+      );
+    });
+    _unlockBannerTimer?.cancel();
+    _unlockBannerTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _justUnlockedKey = null);
+    });
+    // 给欢迎语一整轮展示时间，之后自动轮播再接着走。
+    _resetTipsTimer();
+  }
+
   /// 「全部」面板：列出今天与最近 30 天用过的每个 AI 应用的贴士，
   /// 按用时降序分组；没有专属贴士的应用用带名字的通用贴士兜底。
   /// 点角色头像：让她念一条自己的贴士，并让这一轮轮播多停留一会儿。
   void _onCompanionSelect(String appKey) {
+    // 未解锁的角色不可被点选说话（角色排本来就不会显示，这里再兜一层）。
+    if (appKey != kCompanionHostId &&
+        !widget.recorder.isCompanionUnlocked(appKey)) {
+      return;
+    }
     final own = _tipCandidates.where((t) => t.appKey == appKey).toList();
     final generic = _tipCandidates
         .where((t) => t.appKey == 'generic')
@@ -1041,6 +1082,21 @@ class _HomePageState extends State<HomePage> {
         onOpenFolder: recorder.openCompanionsFolder,
         onClear: recorder.clearCompanionImagesFor,
         onHostReplaceAttempt: _showHostJealousEgg,
+      ),
+    );
+  }
+
+  /// AI 娘图鉴：全部角色一览，可切换 Q 版 / 正常比例。
+  void _showCompanionGallery() {
+    final recorder = widget.recorder;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => CompanionGalleryDialog(
+        roster: _companionRoster,
+        style: recorder.config.companionArtStyle,
+        strings: Strings.of(context),
+        unlockedKeys: recorder.unlockedCompanions,
+        imageFor: recorder.companionImageFor,
       ),
     );
   }
@@ -1313,6 +1369,8 @@ class _HomePageState extends State<HomePage> {
     if (store == null) return;
     final now = DateTime.now();
     final year = await store.loadRange(DateTime(now.year, 1, 1), now);
+    // 集卡首次迁移：老用户按历史记录静默解锁，避免升级后角色一夜清空。
+    await widget.recorder.migrateCompanionUnlocks(year.days);
     final map = <String, int>{
       for (final day in year.days) day.date: day.inputMillis,
     };
@@ -1566,7 +1624,15 @@ class _HomePageState extends State<HomePage> {
                           onSelect: _onCompanionSelect,
                           onShowAll: () => _showAllTips(context),
                           onManage: _showCompanionManage,
+                          onGallery: _showCompanionGallery,
+                          onHoverChanged: (bool hovering) {
+                            if (_companionHover != hovering && mounted) {
+                              setState(() => _companionHover = hovering);
+                            }
+                          },
                           imageFor: widget.recorder.companionImageFor,
+                          unlockedKeys: widget.recorder.unlockedCompanions,
+                          justUnlockedKey: _justUnlockedKey,
                         )
                       : _UsageTipsCard(
                           tip: _currentTip,
@@ -1710,6 +1776,11 @@ class _HomePageState extends State<HomePage> {
                   toLeft: false,
                 );
 
+                // 鼠标停在 AI 娘卡片上时，锁住「所在那一栏」的垂直滚动，
+                // 让滚轮只用于横向切换角色；移开后立刻恢复页面滚动。
+                final companionPhysics = _companionHover
+                    ? const NeverScrollableScrollPhysics()
+                    : null;
                 final content = config.layout.isLandscape
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1725,6 +1796,7 @@ class _HomePageState extends State<HomePage> {
                           ),
                           Expanded(
                             child: SingleChildScrollView(
+                              physics: companionPhysics,
                               padding: const EdgeInsets.fromLTRB(7, 2, 20, 20),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1735,6 +1807,7 @@ class _HomePageState extends State<HomePage> {
                         ],
                       )
                     : SingleChildScrollView(
+                        physics: companionPhysics,
                         padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,

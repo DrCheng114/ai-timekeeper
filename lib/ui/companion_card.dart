@@ -1,8 +1,9 @@
-// 问记 v2.5 AI 娘：台词卡片、本机形象管理、问记娘吃醋彩蛋。
+// 问记 v2.7 AI 娘：台词卡片、集卡解锁、滚轮横向切换、图鉴入口。
 //
 // 小贴士正文仍来自 usage_tips.dart；这里只负责「谁在说」与「怎么说」。
 // 自定义形象全部来自用户本机 companions/ 目录，项目不内置、不上传、不分发。
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n.dart';
@@ -13,8 +14,9 @@ import 'companion_painter.dart';
 
 /// 主界面的「今日陪伴」卡片：立绘 + 台词气泡 + 可点选的角色排。
 ///
-/// 替换旧的纯文本小贴士卡片；关闭 companionEnabled 时 HomePage 会退回旧卡片。
-class CompanionCard extends StatelessWidget {
+/// v2.7 起角色排只显示**已解锁**的 AI 娘；鼠标悬停在这片区域时滚轮改为
+/// 横向切换角色（[onHoverChanged] 让外层页面暂时锁住垂直滚动）。
+class CompanionCard extends StatefulWidget {
   const CompanionCard({
     super.key,
     required this.spoken,
@@ -25,7 +27,11 @@ class CompanionCard extends StatelessWidget {
     required this.onSelect,
     required this.onShowAll,
     required this.onManage,
+    required this.onGallery,
+    required this.onHoverChanged,
     required this.imageFor,
+    required this.unlockedKeys,
+    this.justUnlockedKey,
   });
 
   final SpokenTip spoken;
@@ -36,25 +42,98 @@ class CompanionCard extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final VoidCallback onShowAll;
   final VoidCallback onManage;
+  final VoidCallback onGallery;
+  final ValueChanged<bool> onHoverChanged;
   final String? Function(String appKey, CompanionArtStyle style) imageFor;
+
+  /// 已解锁的 appKey 集合（问记娘可不含，她永远在场）。
+  final Set<String> unlockedKeys;
+
+  /// 刚解锁的角色；非空时在卡片顶部显示一条短暂提示。
+  final String? justUnlockedKey;
+
+  @override
+  State<CompanionCard> createState() => _CompanionCardState();
+}
+
+class _CompanionCardState extends State<CompanionCard> {
+  final ScrollController _avatarScroll = ScrollController();
+  int _lastWheelMs = 0;
+
+  @override
+  void dispose() {
+    _avatarScroll.dispose();
+    super.dispose();
+  }
+
+  /// 正主永远在场，客人只显示已解锁的：没解锁的不会一下子全露出来。
+  List<CompanionRosterEntry> get _visibleEntries => <CompanionRosterEntry>[
+        widget.roster.host,
+        ...widget.roster.guests.where(
+          (CompanionRosterEntry e) => widget.unlockedKeys.contains(e.appKey),
+        ),
+      ];
+
+  /// 鼠标在这片区域时，把滚轮的垂直位移解释成「左右换一位」。
+  /// 110ms 节流，避免 Windows 一次滚动连发多格事件把角色切飞。
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final dy = event.scrollDelta.dy;
+    final dx = event.scrollDelta.dx;
+    final delta = dy.abs() >= dx.abs() ? dy : dx;
+    if (delta == 0) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastWheelMs < 110) return;
+    _lastWheelMs = nowMs;
+
+    final list = _visibleEntries;
+    if (list.isEmpty) return;
+    final key = widget.selectedKey ?? widget.spoken.appKey;
+    var index = list.indexWhere(
+      (CompanionRosterEntry e) =>
+          e.appKey == key || (e.isHost && (key == 'generic' || key.isEmpty)),
+    );
+    if (index < 0) index = 0;
+    final next =
+        (index + (delta > 0 ? 1 : -1)).clamp(0, list.length - 1);
+    widget.onSelect(list[next].appKey);
+    _scrollAvatarTo(next);
+  }
+
+  void _scrollAvatarTo(int index) {
+    if (!_avatarScroll.hasClients) return;
+    final max = _avatarScroll.position.maxScrollExtent;
+    final target = (index * 46.0 - 40.0).clamp(0.0, max);
+    _avatarScroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final s = strings;
-    final speaker = roster.entryFor(selectedKey ?? spoken.appKey);
-    final topGuest = roster.topGuest;
+    final s = widget.strings;
+    final visible = _visibleEntries;
+
+    // 自动轮播抽到尚未解锁的角色时，由问记娘代念（前缀自动变成「带句话」）。
+    final requestedKey = widget.selectedKey ?? widget.spoken.appKey;
+    final canSpeak = requestedKey == kCompanionHostId ||
+        requestedKey == 'generic' ||
+        widget.unlockedKeys.contains(requestedKey);
+    final speaker = widget.roster.entryFor(canSpeak ? requestedKey : 'generic');
+    final topGuest = widget.roster.topGuest;
     final topName = topGuest == null
         ? ''
-        : localizedDisplayName(
-            topGuest.appKey, topGuest.displayName, s.lang.id);
+        : localizedDisplayName(topGuest.appKey, topGuest.displayName, s.lang.id);
 
     final isRelay = speaker.isHost &&
-        spoken.appKey != 'generic' &&
-        spoken.appKey != kCompanionHostId;
+        widget.spoken.appKey != 'generic' &&
+        widget.spoken.appKey != kCompanionHostId;
     final mood = companionMood(
       entry: speaker,
-      roster: roster,
+      roster: widget.roster,
       now: DateTime.now(),
       isSpeaking: true,
     );
@@ -65,162 +144,216 @@ class CompanionCard extends StatelessWidget {
 
     final name = speaker.isHost
         ? s.companionHostName
-        : localizedDisplayName(
-            speaker.appKey, speaker.displayName, s.lang.id);
+        : localizedDisplayName(speaker.appKey, speaker.displayName, s.lang.id);
     final badge = speaker.isHost
         ? s.companionHostBadge
         : speaker.rank > 0
             ? s.companionRank(speaker.rank)
             : s.companionBond(speaker.bond);
 
-    return Container(
-      width: double.infinity,
-      constraints: const BoxConstraints(minHeight: 176),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Text(s.companionSectionTitle,
-                  style: TextStyle(fontSize: 12, color: p.muted)),
-              const Spacer(),
-              TextButton(
-                onPressed: onManage,
-                style: _linkStyle,
-                child: Text(s.companionManageButton,
-                    style: TextStyle(fontSize: 12, color: p.muted)),
-              ),
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: onShowAll,
-                style: _linkStyle,
-                child: Text(s.usageTipsAll,
-                    style: TextStyle(fontSize: 12, color: p.accent)),
-              ),
-            ],
+    String? justUnlockedName;
+    if (widget.justUnlockedKey != null) {
+      for (final entry in visible) {
+        if (entry.appKey == widget.justUnlockedKey) {
+          justUnlockedName = entry.isHost
+              ? s.companionHostName
+              : localizedDisplayName(
+                  entry.appKey, entry.displayName, s.lang.id);
+          break;
+        }
+      }
+    }
+
+    return MouseRegion(
+      onEnter: (_) => widget.onHoverChanged(true),
+      onExit: (_) => widget.onHoverChanged(false),
+      child: Listener(
+        onPointerSignal: _onPointerSignal,
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 176),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p.line),
           ),
-          const SizedBox(height: 6),
-          Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              CompanionPortrait(
-                entry: speaker,
-                style: style,
-                mood: mood,
-                imagePath: imageFor(speaker.appKey, style),
-                width: 96,
-                height: 122,
+              Row(
+                children: <Widget>[
+                  Text(s.companionSectionTitle,
+                      style: TextStyle(fontSize: 12, color: p.muted)),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: widget.onManage,
+                    style: _linkStyle,
+                    child: Text(s.companionManageButton,
+                        style: TextStyle(fontSize: 12, color: p.muted)),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: widget.onGallery,
+                    style: _linkStyle,
+                    child: Text(s.companionGalleryButton,
+                        style: TextStyle(fontSize: 12, color: p.accent)),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: widget.onShowAll,
+                    style: _linkStyle,
+                    child: Text(s.usageTipsAll,
+                        style: TextStyle(fontSize: 12, color: p.muted)),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 122,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              if (justUnlockedName != null) ...<Widget>[
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: p.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
                     children: <Widget>[
-                      Row(
+                      Icon(Icons.card_giftcard, size: 13, color: p.accent),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          s.companionUnlockedBanner(justUnlockedName),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10, color: p.accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  CompanionPortrait(
+                    entry: speaker,
+                    style: widget.style,
+                    mood: mood,
+                    imagePath: widget.imageFor(speaker.appKey, widget.style),
+                    width: 96,
+                    height: 122,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 122,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Flexible(
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: p.ink,
+                          Row(
+                            children: <Widget>[
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.ink,
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: speaker.isHost
+                                      ? p.accent.withValues(alpha: 0.16)
+                                      : p.line.withValues(alpha: 0.35),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badge,
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: speaker.isHost ? p.accent : p.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: speaker.isHost
-                                  ? p.accent.withValues(alpha: 0.16)
-                                  : p.line.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              badge,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: speaker.isHost ? p.accent : p.muted,
+                          const SizedBox(height: 6),
+                          Expanded(
+                            child: Container(
+                              width: double.infinity,
+                              padding:
+                                  const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                              decoration: BoxDecoration(
+                                color: p.track.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: p.line.withValues(alpha: 0.6)),
+                              ),
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      prefix,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.accent,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      widget.spoken.text.isEmpty
+                                          ? s.companionEmptyLine
+                                          : widget.spoken.text,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: p.ink,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                          decoration: BoxDecoration(
-                            color: p.track.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color: p.line.withValues(alpha: 0.6)),
-                          ),
-                          child: SingleChildScrollView(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  prefix,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.accent,
-                                    height: 1.35,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  spoken.text.isEmpty
-                                      ? s.companionEmptyLine
-                                      : spoken.text,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: p.ink,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(s.companionSwitchHint,
+                  style: TextStyle(fontSize: 10, color: p.muted)),
+              const SizedBox(height: 5),
+              SizedBox(
+                height: 46,
+                child: SingleChildScrollView(
+                  controller: _avatarScroll,
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      for (final entry in visible)
+                        _avatarFor(context, entry, mood),
                     ],
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(s.companionSwitchHint,
-              style: TextStyle(fontSize: 10, color: p.muted)),
-          const SizedBox(height: 5),
-          SizedBox(
-            height: 46,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: <Widget>[
-                  _avatarFor(context, roster.host, mood),
-                  for (final guest in roster.guests) _avatarFor(context, guest, mood),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -229,21 +362,21 @@ class CompanionCard extends StatelessWidget {
       BuildContext context, CompanionRosterEntry entry, CompanionMood mood) {
     final entryMood = companionMood(
       entry: entry,
-      roster: roster,
+      roster: widget.roster,
       now: DateTime.now(),
       isSpeaking: false,
     );
-    final key = selectedKey ?? spoken.appKey;
+    final key = widget.selectedKey ?? widget.spoken.appKey;
     final selected = entry.isHost
         ? key == kCompanionHostId || key == 'generic'
         : key == entry.appKey;
     return CompanionAvatar(
       entry: entry,
-      style: style,
+      style: widget.style,
       mood: entryMood,
       selected: selected,
-      imagePath: imageFor(entry.appKey, style),
-      onTap: () => onSelect(entry.appKey),
+      imagePath: widget.imageFor(entry.appKey, widget.style),
+      onTap: () => widget.onSelect(entry.appKey),
     );
   }
 
@@ -327,7 +460,8 @@ class _CompanionManageDialogState extends State<CompanionManageDialog> {
                 key: ValueKey<int>(_epoch),
                 children: <Widget>[
                   _hostRow(p, s),
-                  for (final guest in widget.roster.guests) _guestRow(p, s, guest),
+                  for (final guest in widget.roster.guests)
+                    _guestRow(p, s, guest),
                 ],
               ),
             ),
