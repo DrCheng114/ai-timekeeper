@@ -393,21 +393,27 @@ Future<void> _retryTrayInBackground(
   TrayService tray,
   WindowService windows,
 ) async {
-  for (final delay in <Duration>[
-    const Duration(seconds: 2),
-    const Duration(seconds: 6),
-    const Duration(seconds: 12),
-  ]) {
-    await Future<void>.delayed(delay);
-    if (tray.isReady) return;
-    final ok = await tray.retryVisibility();
-    if (ok) {
-      await windows.enableCloseToTray();
-      Logger.warn('tray', '托盘后台恢复成功，已开启关窗到托盘');
-      return;
+  try {
+    for (final delay in <Duration>[
+      const Duration(seconds: 2),
+      const Duration(seconds: 6),
+      const Duration(seconds: 12),
+    ]) {
+      await Future<void>.delayed(delay);
+      if (tray.isReady) return;
+      final ok = await tray.retryVisibility();
+      if (ok) {
+        await windows.enableCloseToTray();
+        Logger.warn('tray', '托盘后台恢复成功，已开启关窗到托盘');
+        return;
+      }
     }
+    Logger.warn('tray', '托盘后台重试三次仍未成功，保持无托盘运行');
+  } catch (error, stack) {
+    // 这段在 runZonedGuarded 之外运行，异常必须自己兜住，
+    // 绝不能让「补托盘」这种非关键任务把主程序带崩。
+    Logger.error('tray', '托盘后台重试异常', error, stack);
   }
-  Logger.warn('tray', '托盘后台重试三次仍未成功，保持无托盘运行');
 }
 
 /// 每套皮肤生成一份 ThemeData：亮度、语义色、渐变背景都由皮肤决定。
