@@ -376,9 +376,127 @@ class Strings {
     'layoutLandscape': <String>['横版', '橫式', 'Landscape'],
     'layoutPortrait': <String>['竖版', '直式', 'Portrait'],
     'builtInAppsHint': <String>['内置识别 ', '內建識別 ', 'Built-in apps: '],
+
+    // ---- AI 娘（v2.5）：角色卡片、形象管理、台词前缀、吃醋彩蛋 ----
+    'companionSectionTitle': <String>['今日陪伴', '今日陪伴', 'Today with you'],
+    'companionHostName': <String>['问记娘', '問記娘', 'Wenji'],
+    'companionHostBadge': <String>['正主', '正主', 'Host'],
+    'companionSwitchHint': <String>['点一下头像，换她来说', '點一下頭像，換她來說', 'Tap a portrait to let her speak'],
+    'companionEmptyLine': <String>['今天还没什么想说的……', '今天還沒什麼想說的……', 'Nothing to say just yet...'],
+    'companionManageButton': <String>['形象', '形象', 'Art'],
+    'companionManageTitle': <String>['AI 娘形象管理', 'AI 娘形象管理', 'Companion art'],
+    'companionManageHint': <String>['把图片放进数据目录的 companions 文件夹，命名为「应用名_chibi.png」或「应用名_adult.png」（也支持 jpg / webp / bmp），刷新即可生效。', '把圖片放進資料目錄的 companions 資料夾，命名為「應用名_chibi.png」或「應用名_adult.png」（也支援 jpg / webp / bmp），重新整理即可生效。', 'Put images in the companions folder of the data directory, named <app>_chibi.png or <app>_adult.png (jpg / webp / bmp also work), then hit Refresh.'],
+    'companionCopyrightNotice': <String>['自定义图片只保存在本机，不会上传、不会随软件分发。请仅使用你自己拥有使用权的图片。', '自訂圖片只儲存在本機，不會上傳、不會隨軟體散佈。請僅使用你自己擁有使用權的圖片。', 'Custom images stay on this machine only — never uploaded or shipped with wenji. Use only images you have the right to use.'],
+    'companionOpenFolder': <String>['打开形象文件夹', '開啟形象資料夾', 'Open art folder'],
+    'companionRefresh': <String>['刷新', '重新整理', 'Refresh'],
+    'companionReplace': <String>['替换', '替換', 'Replace'],
+    'companionRestore': <String>['恢复内置', '還原內建', 'Restore'],
+    'companionBuiltIn': <String>['内置形象', '內建形象', 'built-in'],
+    'companionCustom': <String>['已使用本机自定义形象', '已使用本機自訂形象', 'using your local image'],
+    'companionHostLocked': <String>['这个位置从第一天起就是我的。', '這個位置從第一天起就是我的。', 'This spot has been mine since day one.'],
+    'companionHostLockedHint': <String>['正主，不接受替换', '正主，不接受替換', 'Host — cannot be replaced'],
+    'companionEnabled': <String>['显示 AI 娘', '顯示 AI 娘', 'Show AI companions'],
+    'companionStyleSection': <String>['角色画风', '角色畫風', 'Art style'],
+    'companionStyleChibi': <String>['Q 版', 'Q 版', 'Chibi'],
+    'companionStyleAdult': <String>['正常比例', '正常比例', 'Full proportion'],
+    'companionOriginalNotice': <String>['AI 娘均为本项目原创程序化绘制，与各 AI 产品官方形象无关；自定义图片由用户自行提供。', 'AI 娘均為本專案原創程式化繪製，與各 AI 產品官方形象無關；自訂圖片由使用者自行提供。', 'All companions are original, code-drawn characters unrelated to any official AI product art; custom images are supplied by the user.'],
+    'companionLineHost': <String>['这些小贴士收好啦～', '這些小提示收好啦～', 'Here are some tips for you~'],
+    'companionLineRelay': <String>['有位朋友托我带句话～', '有位朋友託我帶句話～', 'A friend asked me to pass this on~'],
+    'companionLineProud': <String>['今天陪你最久的是我哦。', '今天陪你最久的是我喔。', 'I kept you company the longest today.'],
+    'companionLineHappy': <String>['轮到我说一句啦～', '輪到我說一句啦～', 'My turn to say something~'],
+    'companionLineJealous': <String>['哼，你今天都没来找我……', '哼，你今天都沒來找我……', 'Hmph, you did not come see me today...'],
+    'companionLineShy': <String>['初次见面，请多指教。', '初次見面，請多指教。', 'Nice to meet you.'],
+    'companionLineSleepy': <String>['这么晚了，早点休息呀。', '這麼晚了，早點休息呀。', 'It is late. Please rest soon.'],
+    'companionLineWorried': <String>['别只听 {app} 的嘛。', '別只聽 {app} 的嘛。', 'Do not just listen to {app}, okay?'],
+    'companionLineNeutral': <String>['有件事想跟你说。', '有件事想跟你說。', 'There is something I want to tell you.'],
+    'eggHostJealousTitle': <String>['她把文件夹按住了', '她把資料夾按住了', 'She stopped your hand'],
+    'eggHostJealousBody': <String>['「想把我换成别人呀？」\n「这个位置从第一天起就是我的。你今天敲了多久、等了多久，都是我先记下来的。」\n「……所以别换好不好？我会吃醋的。」', '「想把我換成別人呀？」\n「這個位置從第一天起就是我的。你今天敲了多久、等了多久，都是我先記下來的。」\n「……所以別換好不好？我會吃醋的。」', '"Thinking of swapping me out?"\n"This spot has been mine since day one. I am always the first to know how long you typed and waited today."\n"...So please do not? I would get jealous."'],
+    'eggHostJealousBody2': <String>['「你还真敢点啊。」\n「那我把今天的记录藏起来一秒——开玩笑的，才舍不得。」\n「反正，谁也替代不了我。」', '「你還真敢點啊。」\n「那我把今天的紀錄藏起來一秒——開玩笑的，才捨不得。」\n「反正，誰也替代不了我。」', '"You actually clicked it."\n"Then I will hide today\'s record for one second — just kidding, I could never."\n"Anyway, nobody takes my place."'],
+    'eggHostJealousButton': <String>['好啦，不换了', '好啦，不換了', 'Fine, I will not'],
+    'eggHostJealousTease': <String>['就要换', '就要換', 'I still will'],
+    'eggName8': <String>['正主宣言', '正主宣言', 'The host claims her spot'],
+    'eggHint8': <String>['试着在形象管理里替换问记娘。', '試著在形象管理裡替換問記娘。', 'Try replacing Wenji in companion art settings.'],
+
+    // ---- 桌宠（v2.5）：只用内置形象，不读用户自定义图片 ----
+    'trayPetMode': <String>['切换桌宠', '切換桌寵', 'Toggle desk pet'],
+    'petTitle': <String>['问记 · 桌宠', '問記 · 桌寵', 'wenji · desk pet'],
+    'petExit': <String>['返回主界面', '返回主介面', 'Back to main'],
+    'petSwitch': <String>['换一位', '換一位', 'Next'],
+    'petDragHint': <String>['拖我可以移动', '拖我可以移動', 'Drag me around'],
+    'petLineTyping1': <String>['敲吧敲吧，我在这儿陪着。', '敲吧敲吧，我在這兒陪著。', 'Go on typing, I am right here.'],
+    'petLineTyping2': <String>['这一行写得挺顺的嘛。', '這一行寫得挺順的嘛。', 'That line came out nicely.'],
+    'petLineWaiting1': <String>['等回复的时候，看看我呀。', '等回覆的時候，看看我呀。', 'While you wait, look at me.'],
+    'petLineWaiting2': <String>['我也在等，一起等。', '我也在等，一起等。', 'I am waiting too. Together.'],
+    'petLineAway1': <String>['你去哪儿啦？我在这儿没走。', '你去哪兒啦？我在這兒沒走。', 'Where did you go? I stayed.'],
+    'petLineAway2': <String>['回来记得点我一下。', '回來記得點我一下。', 'Tap me when you are back.'],
+    'petLinePaused1': <String>['先歇会儿，我不吵你。', '先歇會兒，我不吵你。', 'Rest a bit. I will be quiet.'],
+    'petLinePaused2': <String>['计时停了，我还醒着。', '計時停了，我還醒著。', 'Tracking paused, I am still awake.'],
+    'petLineIdle1': <String>['今天想先找谁聊？', '今天想先找誰聊？', 'Who do you want to talk to first?'],
+    'petLineIdle2': <String>['点我一下，换个人陪你。', '點我一下，換個人陪你。', 'Tap me to switch companions.'],
   };
 
   String _t(String key) => _messages[key]![lang.index];
+
+  String get companionSectionTitle => _t('companionSectionTitle');
+  String get companionHostName => _t('companionHostName');
+  String get companionHostBadge => _t('companionHostBadge');
+  String get companionSwitchHint => _t('companionSwitchHint');
+  String get companionEmptyLine => _t('companionEmptyLine');
+  String get companionManageButton => _t('companionManageButton');
+  String get companionManageTitle => _t('companionManageTitle');
+  String get companionManageHint => _t('companionManageHint');
+  String get companionCopyrightNotice => _t('companionCopyrightNotice');
+  String get companionOpenFolder => _t('companionOpenFolder');
+  String get companionRefresh => _t('companionRefresh');
+  String get companionReplace => _t('companionReplace');
+  String get companionRestore => _t('companionRestore');
+  String get companionBuiltIn => _t('companionBuiltIn');
+  String get companionCustom => _t('companionCustom');
+  String get companionHostLocked => _t('companionHostLocked');
+  String get companionHostLockedHint => _t('companionHostLockedHint');
+  String get companionEnabled => _t('companionEnabled');
+  String get companionStyleSection => _t('companionStyleSection');
+  String get companionStyleChibi => _t('companionStyleChibi');
+  String get companionStyleAdult => _t('companionStyleAdult');
+  String get companionOriginalNotice => _t('companionOriginalNotice');
+  String get eggHostJealousTitle => _t('eggHostJealousTitle');
+  String get eggHostJealousBody => _t('eggHostJealousBody');
+  String get eggHostJealousBody2 => _t('eggHostJealousBody2');
+  String get eggHostJealousButton => _t('eggHostJealousButton');
+  String get eggHostJealousTease => _t('eggHostJealousTease');
+  String get trayPetMode => _t('trayPetMode');
+  String get petTitle => _t('petTitle');
+  String get petExit => _t('petExit');
+  String get petSwitch => _t('petSwitch');
+  String get petDragHint => _t('petDragHint');
+
+  /// 桌宠台词：[status] 为 Typing / Waiting / Away / Paused / Idle，
+  /// [variant] 取 1 或 2，由小时与日期决定，避免每次重建都换话。
+  String petLine(String status, int variant) {
+    final key = 'petLine$status$variant';
+    return _messages[key]?[lang.index] ?? _messages['petLineIdle1']![lang.index];
+  }
+
+  /// 台词前缀：取三语模板并把 {app} 换成今日最常用 AI 的名字。
+  String companionLine(String key, {String app = ''}) {
+    final raw = _messages[key]?[lang.index] ??
+        _messages['companionLineNeutral']![lang.index];
+    return raw.replaceAll('{app}', app);
+  }
+
+  String companionRank(int rank) => switch (lang) {
+        AppLang.en => '#$rank today',
+        _ => '今日第 $rank',
+      };
+
+  String companionBond(int level) => switch (lang) {
+        AppLang.en => 'Bond Lv.$level',
+        AppLang.zhTW => '親密度 Lv.$level',
+        _ => '亲密度 Lv.$level',
+      };
+
+  String companionStyleLabel(String id) =>
+      id == 'adult' ? companionStyleAdult : companionStyleChibi;
 
   String get windowTitle => _t('windowTitle');
   String get statusTyping => _t('statusTyping');
@@ -606,7 +724,8 @@ class Strings {
         4 => _t('eggName4'),
         5 => _t('eggName5'),
         6 => _t('eggName6'),
-        _ => _t('eggName7'),
+        7 => _t('eggName7'),
+        _ => _t('eggName8'),
       };
 
   String eggHint(int id) => switch (id) {
@@ -616,13 +735,14 @@ class Strings {
         4 => _t('eggHint4'),
         5 => _t('eggHint5'),
         6 => _t('eggHint6'),
-        _ => _t('eggHint7'),
+        7 => _t('eggHint7'),
+        _ => _t('eggHint8'),
       };
 
   String eggPanelIndependent(int n) => switch (lang) {
-        AppLang.zhTW => '獨立發現 $n / 7',
-        AppLang.en => 'Found independently $n / 7',
-        _ => '独立发现 $n / 7',
+        AppLang.zhTW => '獨立發現 $n / 8',
+        AppLang.en => 'Found independently $n / 8',
+        _ => '独立发现 $n / 8',
       };
 
   String eggGeoHours(int hours, int minutes) => switch (lang) {

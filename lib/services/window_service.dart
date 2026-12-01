@@ -5,6 +5,8 @@
 import 'dart:async';
 import 'dart:ui' show Color, Size;
 
+import 'package:flutter/painting.dart' show Alignment;
+
 import 'package:flutter/foundation.dart' show VoidCallback;
 
 import 'package:window_manager/legacy.dart';
@@ -78,6 +80,48 @@ class WindowService with WindowListener {
     _preventClose = true;
     windowManager.addListener(this);
     await windowManager.setPreventClose(true);
+  }
+
+  /// 桌宠模式的小窗尺寸。保留原生标题栏的可逆性由
+  /// setTitleBarStyle(TitleBarStyle.normal) 负责，不用不可逆的隐藏边框技巧。
+  static const Size _petSize = Size(216, 268);
+  static const Size _petMinSize = Size(190, 230);
+
+  /// 进入桌宠：小窗 + 置顶 + 透明底 + 右下角。
+  /// 全过程 try/catch，任何一步失败都留在主界面，不影响计时。
+  Future<void> enterPetMode({required String title}) async {
+    try {
+      await windowManager.setMinimumSize(_petMinSize);
+      await windowManager.setSize(_petSize);
+      await windowManager.setAsFrameless();
+      await windowManager.setBackgroundColor(const Color(0x00000000));
+      await windowManager.setAlwaysOnTop(true);
+      await windowManager.setAlignment(Alignment.bottomRight);
+      await windowManager.setTitle(title);
+    } catch (error) {
+      Logger.warn('pet', '进入桌宠模式失败 $error');
+    }
+  }
+
+  /// 退出桌宠：恢复边框、底色、尺寸并居中。
+  Future<void> exitPetMode({
+    required AppLayout layout,
+    required Color backgroundColor,
+    required String title,
+  }) async {
+    try {
+      await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.setBackgroundColor(backgroundColor);
+      final (minWidth, minHeight) = layout.minSize;
+      final (width, height) = layout.size;
+      await windowManager.setMinimumSize(Size(minWidth, minHeight));
+      await windowManager.setSize(Size(width, height));
+      await windowManager.setTitle(title);
+      await windowManager.center();
+    } catch (error) {
+      Logger.warn('pet', '退出桌宠模式失败 $error');
+    }
   }
 
   /// 切换横/竖版时同步窗口尺寸与最小尺寸，并重新居中。

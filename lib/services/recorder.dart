@@ -608,6 +608,39 @@ class Recorder extends ChangeNotifier {
         _detector.config.copyWith(webAiDetectionEnabled: value),
       );
 
+  /// 是否显示 AI 娘（小贴士台词由角色说出）。关闭后回到纯文本小贴士卡片。
+  void setCompanionEnabled(bool value) {
+    if (value == _detector.config.companionEnabled) return;
+    _applyConfig(_detector.config.copyWith(companionEnabled: value));
+  }
+
+  /// 切换 Q 版 / 正常比例立绘。
+  void setCompanionArtStyle(CompanionArtStyle style) {
+    if (style == _detector.config.companionArtStyle) return;
+    _applyConfig(_detector.config.copyWith(companionArtStyle: style));
+  }
+
+  /// 某 AI 娘某画风的自定义图片路径；null 表示用内置程序化形象。
+  /// 直接查文件系统，用户放进目录后刷新界面即生效，不需要额外缓存或重启。
+  String? companionImageFor(String appKey, CompanionArtStyle style) =>
+      store?.companionImagePath(appKey, style);
+
+  /// 恢复某 AI 娘的内置形象（删掉本机两版自定义图片）。返回删除的文件数。
+  int clearCompanionImagesFor(String appKey) =>
+      store?.clearCompanionImages(appKey) ?? 0;
+
+  /// 打开本机 AI 娘形象目录，方便用户放图 / 查看命名规则。
+  Future<void> openCompanionsFolder() async {
+    final dir = store?.companionsDirectory;
+    if (dir == null) return;
+    try {
+      if (!await dir.exists()) await dir.create(recursive: true);
+      await Process.start('explorer.exe', <String>[dir.path]);
+    } catch (error) {
+      Logger.warn('companion', '打开形象目录失败 $error');
+    }
+  }
+
   void setAppAlias(String appKey, String name) {
     final aliases = Map<String, String>.of(_detector.config.appAliases);
     if (name.trim().isEmpty) {

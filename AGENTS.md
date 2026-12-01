@@ -33,6 +33,17 @@ setup.iss 中字面量大括号须写成 {{，否则被当作未定义常量。
 - 新增一套皮肤要同时改三处：`AppPalette.forSkin()`、i18n 的 `skinXxx` 标签与 `skinLabel()`、引导页第 8 页的卡片列表
 - 主界面卡片只构造一次，横版分左右两栏、竖版按顺序单栏，新增卡片必须走 `addCard()` 才能保证两种布局和彩蛋触发点都在
 
+## AI 娘与桌宠（v2.5 起）
+
+- `lib/services/ai_companions.dart`：纯 Dart，角色参数（22 个内置 appKey + 问记娘 `wenji`）、亲密度、排位、心情、台词 key。不依赖 Flutter / 文件 / 网络。
+- `lib/ui/companion_painter.dart`：`CompanionPainter` 同一骨架支持 Q 版与正常比例两版，靠 `CompanionSpec` 换发色/瞳色/服装/发型/头饰；`CompanionMotif` 画模型特点的抽象小点缀（**不复制任何官方 logo**）。`CompanionPortrait` / `CompanionAvatar` / `SpokenTip` 也在此。
+- `lib/ui/companion_card.dart`：台词卡片、形象管理页、问记娘吃醋彩蛋（第 8 号彩蛋）。
+- `lib/ui/companion_pet.dart`：桌宠只显示内置形象，**不读 companions/ 里的自定义图片**。
+- 小贴士正文仍来自 `usage_tips.dart`（三语齐全），`SpokenTip` 只补说话者；候选池门槛是「有记录即入池」。
+- 自定义形象目录 `companions/` 由 `record_store.dart` 统一管理（项目铁律：全工程唯一碰文件的地方），文件命名 `companionFileName(appKey, style)`；问记娘 `kCompanionHostId` 永远返回 null，不可替换。
+- **版权底线**：仓库与安装包内不得出现任何第三方 / 用户图片；用户图只存本机、不上传、不分发；README 已写明「角色原创、图片不在 MIT 范围内」。新增角色只能用代码画，不要引入素材文件。
+- 桌宠是主窗口的迷你模式：`WindowService.enterPetMode/exitPetMode` 用 `window_manager` 的可逆 API（frameless ↔ `setTitleBarStyle(TitleBarStyle.normal)`），零新依赖、不改 `windows/` 原生侧。托盘菜单「切换桌宠」由 `main.dart` 的 `togglePet()` 驱动。
+
 ## 报告格式
 只写：改动前后各一行、落点行号、i18n 新增键数、analyze 输出。
 不跑自测脚本、不抓图、不阻塞等待。

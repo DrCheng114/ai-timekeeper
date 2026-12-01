@@ -51,10 +51,61 @@ class RecordStore {
     '${root.path}${Platform.pathSeparator}$kLogDirName',
   );
 
+  /// AI 娘自定义形象目录，与 records 平级。
+  ///
+  /// 项目不内置、不打包、不上传这里的任何图片；这里的文件完全由用户自己
+  /// 放到本机，程序只读。问记娘不接受覆盖，见 [companionImagePath]。
+  Directory get companionsDirectory => Directory(
+    '${root.path}${Platform.pathSeparator}$kCompanionsDirName',
+  );
+
+  /// 某 AI 娘某画风的自定义图片路径；不存在、超限或是问记娘时返回 null。
+  /// 找不到就回退到内置程序化绘制，界面永远不会因为缺图而空白。
+  String? companionImagePath(String appKey, CompanionArtStyle style) {
+    if (appKey == kCompanionHostId || appKey.isEmpty) return null;
+    final base = companionFileName(appKey, style);
+    final dir = companionsDirectory;
+    for (final ext in kCompanionImageExts) {
+      final file = File('${dir.path}${Platform.pathSeparator}$base$ext');
+      try {
+        if (file.existsSync() &&
+            file.statSync().size <= kCompanionImageMaxBytes) {
+          return file.path;
+        }
+      } catch (_) {
+        // 坏文件当成没有，回退内置绘制。
+      }
+    }
+    return null;
+  }
+
+  /// 删除某 AI 娘的全部自定义形象（两版画风 × 各扩展名），恢复内置绘制。
+  /// 返回实际删掉的文件数；问记娘永远返回 0。
+  int clearCompanionImages(String appKey) {
+    if (appKey == kCompanionHostId || appKey.isEmpty) return 0;
+    final dir = companionsDirectory;
+    var removed = 0;
+    for (final style in CompanionArtStyle.values) {
+      final base = companionFileName(appKey, style);
+      for (final ext in kCompanionImageExts) {
+        final file = File('${dir.path}${Platform.pathSeparator}$base$ext');
+        try {
+          if (file.existsSync()) {
+            file.deleteSync();
+            removed++;
+          }
+        } catch (error) {
+          Logger.warn('companion', '删除自定义形象失败 ${file.path} $error');
+        }
+      }
+    }
+    return removed;
+  }
+
   File get configFile =>
       File('${root.path}${Platform.pathSeparator}$kConfigFileName');
 
-  /// 启动最早调用：在任何文件打开或读取之前，把根目录及三个子目录一次建好。
+  /// 启动最早调用：在任何文件打开或读取之前，把根目录及各子目录一次建好。
   ///
   /// 全新安装时支持目录还不存在，先建目录再碰文件，避免首启因目录缺失失败。
   void ensureDirectoriesSync() {
@@ -63,6 +114,7 @@ class RecordStore {
       recordsDirectory,
       logsDirectory,
       avatarsDirectory,
+      companionsDirectory,
     ]) {
       try {
         if (!dir.existsSync()) dir.createSync(recursive: true);

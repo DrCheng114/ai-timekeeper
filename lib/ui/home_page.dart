@@ -11,6 +11,7 @@ import '../egg_timeline.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../usage_tips.dart';
+import '../services/ai_companions.dart';
 import '../services/backup_service.dart';
 import '../services/export_service.dart';
 import '../services/insights_service.dart';
@@ -19,6 +20,8 @@ import '../services/record_store.dart';
 import '../services/recorder.dart';
 import '../services/win32_ffi.dart';
 import 'app_theme.dart';
+import 'companion_card.dart';
+import 'companion_painter.dart';
 
 /// 调色板、渐变背景与装饰层统一放在 app_theme.dart。
 
@@ -94,9 +97,19 @@ class _HomePageState extends State<HomePage> {
   // 小贴士轮播：单条随机，候选池随今日数据变化。
   // Timer 是单次自调度：每轮触发后按当时 config.tipRotationSec 重排下一轮。
   Timer? _tipsTimer;
-  List<String> _tipCandidates = const <String>[];
+  List<SpokenTip> _tipCandidates = const <SpokenTip>[];
   String? _tipCandidateKey;
-  String _currentTip = '';
+  SpokenTip _currentSpoken = SpokenTip.empty;
+
+  /// 用户在角色排里手动点选的说话者；null 表示跟随自动轮播。
+  String? _selectedSpeakerKey;
+
+  /// 本届名册（正主 + 全部客人），由年度记录聚合，初始化给空名册。
+  late CompanionRoster _companionRoster;
+
+  /// 旧代码仍读纯文本小贴士；空贴士返回空串，让占位文案正常显示。
+  String get _currentTip =>
+      _currentSpoken.text.isEmpty ? '' : _currentSpoken.formatted;
 
   /// 周/月视图的兜底刷新节流：数据来自磁盘，运行时不会自动跟着 tick 变化。
   DateTime? _lastRangeRefresh;
@@ -123,15 +136,24 @@ class _HomePageState extends State<HomePage> {
     _installReminderHandler();
     widget.recorder.incrementSettingsOpenCount();
     // 启动先取一条，避免切到英文后卡片正文留空。
+    _companionRoster = buildCompanionRoster(
+      const <DailyRecord>[],
+      now: DateTime.now(),
+      aliases: widget.recorder.config.appAliases,
+    );
     _tipCandidates = _buildTipCandidates(
       widget.recorder.snapshot.today,
       widget.recorder.config.lang,
     );
-    _currentTip = _pickTip();
+    _currentSpoken = _pickTip();
     final initLang = widget.recorder.config.lang;
-    if (_currentTip.isEmpty) {
+    if (_currentSpoken.text.isEmpty) {
       final tag = Strings.fromId(initLang).tipsTagGeneric;
-      _currentTip = '[$tag] ${genericTipsFor(initLang).first}';
+      _currentSpoken = SpokenTip(
+        appKey: 'generic',
+        speakerName: tag,
+        text: genericTipsFor(initLang).first,
+      );
     }
     _resetTipsTimer();
     _reload();
@@ -179,10 +201,20 @@ class _HomePageState extends State<HomePage> {
     );
     final picked = _pickTip();
     // 兜底也要按当前语言取，避免英文界面弹出简体贴士。
-    final next = picked.isEmpty
-        ? genericTipsFor(widget.recorder.config.lang).first
+    final lang = widget.recorder.config.lang;
+    final tag = Strings.fromId(lang).tipsTagGeneric;
+    final next = picked.text.isEmpty
+        ? SpokenTip(
+            appKey: 'generic',
+            speakerName: tag,
+            text: genericTipsFor(lang).first,
+          )
         : picked;
-    setState(() => _currentTip = next);
+    setState(() {
+      _currentSpoken = next;
+      // 自动轮播恢复，清掉用户上次的手动点选。
+      _selectedSpeakerKey = null;
+    });
     widget.recorder.incrementTipsShownCount();
     _checkMilestones();
     _tipsTimer = Timer(_tipInterval(), _onTipsTick);
@@ -198,7 +230,11 @@ class _HomePageState extends State<HomePage> {
     for (final value in const <String>['100', '500', '1000']) {
       if (hours < int.parse(value)) continue;
       if (config.milestonesHit.contains(value)) continue;
-      setState(() => _currentTip = s.milestoneText(value));
+      setState(() => _currentSpoken = SpokenTip(
+            appKey: 'generic',
+            speakerName: s.tipsTagGeneric,
+            text: s.milestoneText(value),
+          ));
       widget.recorder.markEggFound('4');
       widget.recorder.addMilestone(value);
       break;
@@ -206,11 +242,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 从候选池随机取一条，排除当前正在显示的；池里只有一条时允许重复。
-  String _pickTip() {
+  SpokenTip _pickTip() {
     final pool = _tipCandidates;
-    if (pool.isEmpty) return '';
+    if (pool.isEmpty) return SpokenTip.empty;
     if (pool.length == 1) return pool.first;
-    final others = pool.where((text) => text != _currentTip).toList();
+    final others = pool
+        .where((tip) => tip.text != _currentSpoken.text)
+        .toList();
     final source = others.isEmpty ? pool : others;
     return source[math.Random().nextInt(source.length)];
   }
@@ -220,8 +258,8 @@ class _HomePageState extends State<HomePage> {
   /// v2.4 起门槛从「今日满 10 分钟」降到「有记录就进池」，并用 [tipsForApp]
   /// 给没有专属贴士的应用生成带应用名的通用贴士，保证任何用户都能看到
   /// 自己正在用的那个 AI 的贴士。
-  List<String> _buildTipCandidates(DailyRecord today, String lang) {
-    final pool = <String>[];
+  List<SpokenTip> _buildTipCandidates(DailyRecord today, String lang) {
+    final pool = <SpokenTip>[];
     final generic = genericTipsFor(lang);
     final genericTag = Strings.fromId(lang).tipsTagGeneric;
 
@@ -242,27 +280,34 @@ class _HomePageState extends State<HomePage> {
           appKey;
       final name = localizedDisplayName(appKey, display, lang);
       for (final tip in tipsForApp(appKey, lang, name)) {
-        pool.add('[$name] ${tip.text}');
+        pool.add(SpokenTip(appKey: appKey, speakerName: name, text: tip.text));
       }
     }
 
     for (final text in generic) {
-      pool.add('[$genericTag] $text');
+      pool.add(SpokenTip(
+          appKey: 'generic', speakerName: genericTag, text: text));
     }
     if (today.inputMillis > 0 &&
         today.waitMillis / today.inputMillis > 1.5) {
-      pool.add('[$genericTag] ${waitHeavyTip(lang)}');
+      pool.add(SpokenTip(
+          appKey: 'generic',
+          speakerName: genericTag,
+          text: waitHeavyTip(lang)));
     }
     for (final app in today.apps.values) {
       if (app.totalMillis > 60 * 60 * 1000) {
-        pool.add(
-          '[$genericTag] ${longUseTip(lang, (app.totalMillis / 60000).round())}',
-        );
+        pool.add(SpokenTip(
+          appKey: 'generic',
+          speakerName: genericTag,
+          text: longUseTip(lang, (app.totalMillis / 60000).round()),
+        ));
         break;
       }
     }
     return pool;
   }
+
 
   /// 休息/番茄钟提醒：优先系统通知，失败才降级为贴士卡片显示一轮。
   void _installReminderHandler() {
@@ -274,7 +319,13 @@ class _HomePageState extends State<HomePage> {
           ? s.restBubble(int.tryParse(parts.last) ?? 0)
           : s.pomodoroBubble(int.tryParse(parts.last) ?? 0);
       final sent = await NotificationService.show(s.windowTitle, text);
-      if (!sent && mounted) setState(() => _currentTip = text);
+      if (!sent && mounted) {
+        setState(() => _currentSpoken = SpokenTip(
+              appKey: 'generic',
+              speakerName: s.tipsTagGeneric,
+              text: text,
+            ));
+      }
     };
   }
 
@@ -750,7 +801,7 @@ class _HomePageState extends State<HomePage> {
     final s = Strings.of(context);
     final p = context.palette;
     final reveal = <String>[];
-    for (var id = 1; id <= 7; id++) {
+    for (var id = 1; id <= 8; id++) {
       if (!widget.recorder.config.eggFound.contains('$id')) reveal.add('$id');
     }
     widget.recorder.markEggRevealed(reveal);
@@ -776,7 +827,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               const SizedBox(height: 10),
-              for (var id = 1; id <= 7; id++)
+              for (var id = 1; id <= 8; id++)
                 () {
                   final found = config.eggFound.contains('$id');
                   final revealed = config.eggRevealed.contains('$id');
@@ -941,6 +992,55 @@ class _HomePageState extends State<HomePage> {
 
   /// 「全部」面板：列出今天与最近 30 天用过的每个 AI 应用的贴士，
   /// 按用时降序分组；没有专属贴士的应用用带名字的通用贴士兜底。
+  /// 点角色头像：让她念一条自己的贴士，并让这一轮轮播多停留一会儿。
+  void _onCompanionSelect(String appKey) {
+    final own = _tipCandidates.where((t) => t.appKey == appKey).toList();
+    final generic = _tipCandidates
+        .where((t) => t.appKey == 'generic')
+        .toList();
+    final pool = own.isNotEmpty
+        ? own
+        : (generic.isNotEmpty ? generic : _tipCandidates);
+    if (!mounted || pool.isEmpty) return;
+    setState(() {
+      _selectedSpeakerKey = appKey;
+      _currentSpoken = pool.first;
+    });
+    _resetTipsTimer();
+  }
+
+  /// 本机形象管理。问记娘那行的「替换」是彩蛋入口，不会真的换掉她。
+  void _showCompanionManage() {
+    final recorder = widget.recorder;
+    final s = Strings.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => CompanionManageDialog(
+        roster: _companionRoster,
+        style: recorder.config.companionArtStyle,
+        strings: s,
+        imageFor: recorder.companionImageFor,
+        onOpenFolder: recorder.openCompanionsFolder,
+        onClear: recorder.clearCompanionImagesFor,
+        onHostReplaceAttempt: _showHostJealousEgg,
+      ),
+    );
+  }
+
+  /// 彩蛋 8：试图替换问记娘时，她宣示主权并吃醋。
+  void _showHostJealousEgg() {
+    widget.recorder.markEggFound('8');
+    final s = Strings.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => CompanionJealousDialog(
+        host: _companionRoster.host,
+        style: widget.recorder.config.companionArtStyle,
+        strings: s,
+      ),
+    );
+  }
+
   void _showAllTips(BuildContext context) {
     final p = context.palette;
     final s = Strings.of(context);
@@ -1209,10 +1309,16 @@ class _HomePageState extends State<HomePage> {
         recent[app.appKey] = (recent[app.appKey] ?? 0) + app.totalMillis;
       }
     }
+    final roster = buildCompanionRoster(
+      year.days,
+      now: now,
+      aliases: widget.recorder.config.appAliases,
+    );
     final previous = await widget.recorder.loadPreviousWeek();
     if (!mounted) return;
     setState(() {
       _annualInput = map;
+      _companionRoster = roster;
       _recentAppMillis = recent;
       _prevWeekMillis = previous.total.inputMillis;
       _daysAway = _computeDaysAway(map, now);
@@ -1356,8 +1462,12 @@ class _HomePageState extends State<HomePage> {
                   _tipCandidateKey = tipSignature;
                   _tipCandidates = _buildTipCandidates(snapshot.today, config.lang);
                   final picked = _pickTip();
-                  _currentTip = picked.isEmpty
-                      ? genericTipsFor(config.lang).first
+                  _currentSpoken = picked.text.isEmpty
+                      ? SpokenTip(
+                          appKey: 'generic',
+                          speakerName: Strings.fromId(config.lang).tipsTagGeneric,
+                          text: genericTipsFor(config.lang).first,
+                        )
                       : picked;
                 }
 
@@ -1421,10 +1531,22 @@ class _HomePageState extends State<HomePage> {
                   toLeft: true,
                 );
                 addCard(
-                  _UsageTipsCard(
-                    tip: _currentTip,
-                    onShowAll: () => _showAllTips(context),
-                  ),
+                  config.companionEnabled
+                      ? CompanionCard(
+                          spoken: _currentSpoken,
+                          roster: _companionRoster,
+                          style: config.companionArtStyle,
+                          strings: s,
+                          selectedKey: _selectedSpeakerKey,
+                          onSelect: _onCompanionSelect,
+                          onShowAll: () => _showAllTips(context),
+                          onManage: _showCompanionManage,
+                          imageFor: widget.recorder.companionImageFor,
+                        )
+                      : _UsageTipsCard(
+                          tip: _currentTip,
+                          onShowAll: () => _showAllTips(context),
+                        ),
                   toLeft: false,
                 );
                 addCard(
@@ -1546,6 +1668,11 @@ class _HomePageState extends State<HomePage> {
                     webAiDetectionEnabled: config.webAiDetectionEnabled,
                     onWebAiDetectionToggle:
                         widget.recorder.setWebAiDetectionEnabled,
+                    companionEnabled: config.companionEnabled,
+                    onCompanionToggle: widget.recorder.setCompanionEnabled,
+                    companionArtStyle: config.companionArtStyle,
+                    onCompanionStyleChanged:
+                        widget.recorder.setCompanionArtStyle,
                   ),
                   toLeft: false,
                 );
@@ -3276,6 +3403,10 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
     required this.onGoalMinutes,
     required this.webAiDetectionEnabled,
     required this.onWebAiDetectionToggle,
+    required this.companionEnabled,
+    required this.onCompanionToggle,
+    required this.companionArtStyle,
+    required this.onCompanionStyleChanged,
   });
 
   final OperationTarget? target;
@@ -3337,6 +3468,10 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
   final ValueChanged<int> onGoalMinutes;
   final bool webAiDetectionEnabled;
   final ValueChanged<bool> onWebAiDetectionToggle;
+  final bool companionEnabled;
+  final ValueChanged<bool> onCompanionToggle;
+  final CompanionArtStyle companionArtStyle;
+  final ValueChanged<CompanionArtStyle> onCompanionStyleChanged;
 
   /// 列出可见顶层窗口，选中后填好表单，确认即写入一条绑定。
   Future<void> _openBindingDialog(BuildContext context) async {
@@ -3743,6 +3878,36 @@ _StatusStyle _statusStyle(TrackingStatus status, AppPalette p, Strings s) {
                   onTap: () => onLayoutChanged(item),
                 ),
             ],
+          ),
+          const SizedBox(height: 10),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.companionEnabled,
+                style: const TextStyle(fontSize: 12)),
+            value: companionEnabled,
+            onChanged: onCompanionToggle,
+          ),
+          Text(
+            s.companionStyleSection,
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              for (final item in CompanionArtStyle.values)
+                ChoiceChip(
+                  label: Text(s.companionStyleLabel(item.id)),
+                  selected: item == companionArtStyle,
+                  onSelected: (_) => onCompanionStyleChanged(item),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            s.companionOriginalNotice,
+            style: TextStyle(fontSize: 10, color: p.muted, height: 1.4),
           ),
           const SizedBox(height: 10),
           Text(

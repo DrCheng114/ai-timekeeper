@@ -13,7 +13,7 @@ import 'dart:io';
 // ---------------------------------------------------------------------------
 
 const String kAppName = '问记';
-const String kAppVersion = '2.4.2';
+const String kAppVersion = '2.5.0';
 const String kAppAuthor = 'DrCheng114';
 
 /// 全局数据根目录单例。
@@ -268,6 +268,58 @@ extension AppLayoutId on AppLayout {
   static AppLayout fromId(Object? value) =>
       value == 'portrait' ? AppLayout.portrait : AppLayout.landscape;
 }
+
+/// AI 娘形象画风：Q 版（大头）或正常比例端庄立绘。
+///
+/// 两套都由代码程序化绘制，用户也可为本机某个 AI 娘放自定义图片覆盖；
+/// 问记娘（[kCompanionHostId]）永远只用内置形象，不接受覆盖。
+enum CompanionArtStyle { chibi, adult }
+
+extension CompanionArtStyleId on CompanionArtStyle {
+  String get id => name;
+
+  static CompanionArtStyle fromId(Object? value) =>
+      value == 'adult' ? CompanionArtStyle.adult : CompanionArtStyle.chibi;
+}
+
+/// 问记娘的固定 id；她不是任何一个 AI 产品，永远排在首位、不可替换。
+const String kCompanionHostId = 'wenji';
+
+/// AI 娘自定义形象目录名，位于数据目录下，与 avatars 平级。
+/// 项目不内置、不分发、不上传这里的任何图片，只在本机读取。
+const String kCompanionsDirName = 'companions';
+
+/// 自定义形象支持的扩展名，按优先级找第一个存在的文件。
+const List<String> kCompanionImageExts = <String>[
+  '.png', '.jpg', '.jpeg', '.webp', '.bmp',
+];
+
+/// 自定义形象单文件上限 8MB，超过就不加载，避免大图拖慢界面。
+const int kCompanionImageMaxBytes = 8 * 1024 * 1024;
+
+/// appKey -> 文件名里安全使用的 slug（'cherry studio' -> 'cherry_studio'）。
+String companionSlug(String appKey) {
+  final buf = StringBuffer();
+  var lastUnderscore = false;
+  for (final codeUnit in appKey.toLowerCase().codeUnits) {
+    final isLower = codeUnit >= 97 && codeUnit <= 122;
+    final isDigit = codeUnit >= 48 && codeUnit <= 57;
+    if (isLower || isDigit) {
+      buf.writeCharCode(codeUnit);
+      lastUnderscore = false;
+    } else if (!lastUnderscore) {
+      buf.write('_');
+      lastUnderscore = true;
+    }
+  }
+  final result = buf.toString().replaceAll(RegExp(r'^_+|_+$'), '');
+  return result.isEmpty ? 'unknown' : result;
+}
+
+/// 某个 AI 娘某套画风的自定义图片基名（不含扩展名）。
+/// 例：companionFileName('deepseek', chibi) -> 'deepseek_chibi'
+String companionFileName(String appKey, CompanionArtStyle style) =>
+    '${companionSlug(appKey)}_${style.id}';
 
 /// 形象目录名，位于数据目录下。
 const String kAvatarsDirName = 'avatars';
@@ -1303,6 +1355,8 @@ class AppConfig {
     this.appAliases = const <String, String>{},
     this.dailyGoalMinutes = 120,
     this.webAiDetectionEnabled = true,
+    this.companionEnabled = true,
+    this.companionArtStyle = CompanionArtStyle.chibi,
   });
 
   /// 缺字段的老配置按默认值补齐；越界值夹到合法区间。
@@ -1359,6 +1413,9 @@ class AppConfig {
       appAliases: _aliasMap(json['appAliases']),
       dailyGoalMinutes: _clampInt(json['dailyGoalMinutes'], 120, 30, 600),
       webAiDetectionEnabled: json['webAiDetectionEnabled'] != false,
+      companionEnabled: json['companionEnabled'] != false,
+      companionArtStyle:
+          CompanionArtStyleId.fromId(json['companionArtStyle']),
     );
   }
 
@@ -1432,6 +1489,12 @@ class AppConfig {
   /// 是否识别浏览器里的网页版 AI（读标题匹配，不落盘）。默认开启。
   final bool webAiDetectionEnabled;
 
+  /// 是否显示 AI 娘（小贴士改由角色台词发出）。默认开启，可在设置关闭。
+  final bool companionEnabled;
+
+  /// AI 娘形象画风，默认 Q 版。
+  final CompanionArtStyle companionArtStyle;
+
   /// 最终判定，优先级固定：排除 > 允许（自定义 + 内置）。
   bool isTracked(String appKey) {
     if (isExcluded(appKey)) return false;
@@ -1489,6 +1552,8 @@ class AppConfig {
     Map<String, String>? appAliases,
     int? dailyGoalMinutes,
     bool? webAiDetectionEnabled,
+    bool? companionEnabled,
+    CompanionArtStyle? companionArtStyle,
   }) {
     return AppConfig(
       allowlist: allowlist ?? this.allowlist,
@@ -1524,6 +1589,8 @@ class AppConfig {
       dailyGoalMinutes: dailyGoalMinutes ?? this.dailyGoalMinutes,
       webAiDetectionEnabled:
           webAiDetectionEnabled ?? this.webAiDetectionEnabled,
+      companionEnabled: companionEnabled ?? this.companionEnabled,
+      companionArtStyle: companionArtStyle ?? this.companionArtStyle,
     );
   }
 
@@ -1606,6 +1673,8 @@ class AppConfig {
     'appAliases': appAliases,
     'dailyGoalMinutes': dailyGoalMinutes,
     'webAiDetectionEnabled': webAiDetectionEnabled,
+    'companionEnabled': companionEnabled,
+    'companionArtStyle': companionArtStyle.id,
   };
 }
 
@@ -1816,7 +1885,7 @@ List<String> _eggIdList(Object? value) {
       .map((item) => item.toString())
       .where((item) {
         final id = int.tryParse(item);
-        return id != null && id >= 1 && id <= 7;
+        return id != null && id >= 1 && id <= 8;
       })
       .toList(growable: false);
 }

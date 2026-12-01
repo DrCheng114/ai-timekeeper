@@ -25,6 +25,7 @@ class TrayService {
   TrayCallback? _onResume;
   TrayCallback? _onOpenDataDir;
   TrayCallback? _onExit;
+  TrayCallback? _onTogglePet;
 
   /// 最终加载成功的资源名与磁盘路径，供自测报告读取。
   String _loadedAsset = '';
@@ -50,6 +51,7 @@ class TrayService {
     required TrayCallback onResume,
     required TrayCallback onOpenDataDir,
     required TrayCallback onExit,
+    required TrayCallback onTogglePet,
     required bool Function() isPaused,
     Strings? strings,
     bool silent = false,
@@ -68,6 +70,7 @@ class TrayService {
       _onPause = onPause;
       _onResume = onResume;
       _onOpenDataDir = onOpenDataDir;
+      _onTogglePet = onTogglePet;
       _onExit = onExit;
       _paused = isPaused();
       _silent = silent;
@@ -197,11 +200,13 @@ class TrayService {
     final pauseItem = item(_strings.trayPause, _onPause);
     final resumeItem = item(_strings.trayResume, _onResume);
     final dataItem = item(_strings.trayOpenData, _onOpenDataDir);
+    final petItem = item(_strings.trayPetMode, _onTogglePet);
     final exitItem = item(_strings.trayExit, _onExit);
     if (summaryItem == null ||
         pauseItem == null ||
         resumeItem == null ||
         dataItem == null ||
+        petItem == null ||
         exitItem == null) {
       Logger.warn('tray', '重建菜单失败：菜单项创建不全');
       return;
@@ -211,6 +216,7 @@ class TrayService {
     menu.addItem(pauseItem);
     menu.addItem(resumeItem);
     menu.addItem(dataItem);
+    menu.addItem(petItem);
     menu.addSeparator();
     menu.addItem(exitItem);
     trayIcon.setContextMenu(menu);

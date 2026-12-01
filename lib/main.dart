@@ -20,6 +20,7 @@ import 'services/tray_service.dart';
 import 'services/window_service.dart';
 import 'services/win32_ffi.dart';
 import 'ui/app_theme.dart';
+import 'ui/companion_pet.dart';
 import 'ui/home_page.dart';
 
 /// 固定 AppUserModelID，须与 setup.iss 的 [Icons] 段一致。
@@ -218,7 +219,27 @@ Future<void> main() async {
       unawaited(windowService.applyLayout(layout));
   // 纯内存触发信号：托盘左键 -> HomePage 横幅，不写 config、不落盘。
   final bannerTrigger = ValueNotifier<int>(0);
+  // 桌宠模式：主窗口切成小尺寸置顶窗，只显示内置 AI 娘。
+  final petMode = ValueNotifier<bool>(false);
   var exiting = false;
+
+  Future<void> togglePet() async {
+    final next = !petMode.value;
+    final strings = Strings.fromId(recorder.config.lang);
+    if (next) {
+      await windowService.enterPetMode(title: strings.petTitle);
+    } else {
+      await windowService.exitPetMode(
+        layout: recorder.config.layout,
+        backgroundColor:
+            AppPalette.forSkin(recorder.config.skin).background,
+        title: strings.windowTitle,
+      );
+    }
+    petMode.value = next;
+    if (!await windowService.isVisible()) await windowService.show();
+    Logger.info('pet', '桌宠模式 ${next ? '开启' : '关闭'}');
+  }
 
   // 第二实例发来 show：先显示并前置窗口（不依赖托盘），再尽力恢复托盘。
   showFromLauncher = () {
@@ -310,6 +331,7 @@ Future<void> main() async {
     onResume: resumeRecording,
     onOpenDataDir: openDataDir,
     onExit: exitApp,
+    onTogglePet: togglePet,
     isPaused: () => recorder.isPaused,
     strings: shellStrings,
     silent: silentAtStart,
@@ -361,6 +383,8 @@ Future<void> main() async {
           trayAvailable: trayReady,
           portable: portable,
           bannerTrigger: bannerTrigger,
+          petMode: petMode,
+          onTogglePet: () => unawaited(togglePet()),
           onTogglePause: togglePause,
           onAllowTarget: recorder.allowApp,
           onExcludeTarget: recorder.excludeApp,
@@ -452,6 +476,8 @@ class AiTimekeeperApp extends StatelessWidget {
     required this.trayAvailable,
     required this.portable,
     required this.bannerTrigger,
+    required this.petMode,
+    required this.onTogglePet,
     required this.onTogglePause,
     required this.onAllowTarget,
     required this.onExcludeTarget,
@@ -470,6 +496,8 @@ class AiTimekeeperApp extends StatelessWidget {
   final bool trayAvailable;
   final bool portable;
   final ValueNotifier<int> bannerTrigger;
+  final ValueNotifier<bool> petMode;
+  final VoidCallback onTogglePet;
   final VoidCallback onTogglePause;
   final AppKeyAction onAllowTarget;
   final AppKeyAction onExcludeTarget;
@@ -497,7 +525,16 @@ class AiTimekeeperApp extends StatelessWidget {
           themeMode: recorder.config.skin.isDark
               ? ThemeMode.dark
               : ThemeMode.light,
-          home: HomePage(
+          home: ValueListenableBuilder<bool>(
+            valueListenable: petMode,
+            builder: (context, isPet, _) => isPet
+                ? CompanionPetPage(
+                    recorder: recorder,
+                    strings: Strings.fromId(recorder.config.lang),
+                    style: recorder.config.companionArtStyle,
+                    onExitPet: onTogglePet,
+                  )
+                : HomePage(
             recorder: recorder,
             trayAvailable: trayAvailable,
             portable: portable,
@@ -513,6 +550,7 @@ class AiTimekeeperApp extends StatelessWidget {
             onSetSilentStart: onSetSilentStart,
             onSetHideTrayIcon: onSetHideTrayIcon,
             onExitApp: onExitApp,
+          ),
           ),
         ),
       ),
