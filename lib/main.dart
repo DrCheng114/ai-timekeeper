@@ -332,10 +332,14 @@ Future<void> main() async {
     layout: recorder.config.layout,
     backgroundColor: AppPalette.forSkin(recorder.config.skin).background,
   );
-  // 窗口已创建：显式给任务栏设大/小图标（旧 ICO 全是 PNG 条目，
-  // LoadIcon 读不出来会导致任务栏显示空白方块）。
+  // 窗口已创建：显式给任务栏设大/小图标。首帧之后再补一次，
+  // 避免窗口管理器在 runApp 阶段重建/覆盖窗口图标。
   final iconApplied = Win32Ffi.applyWindowIcon();
-  Logger.info('main', '任务栏图标设置 applied=$iconApplied');
+  Logger.warn('main', '任务栏图标设置 applied=$iconApplied');
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final again = Win32Ffi.applyWindowIcon();
+    Logger.warn('main', '任务栏图标首帧复核 applied=$again');
+  });
 
   recorder.incrementLaunchCount();
   recorder.setInstallAt(formatDateKey(DateTime.now()));
@@ -376,6 +380,34 @@ Future<void> main() async {
       unawaited(CrashReporter.instance.handle(error, stack));
     },
   );
+
+  // 首启托盘可能因 Explorer 尚未就绪而注册失败，启动后延时再补几次。
+  // 成功时同步打开「关窗到托盘」，失败也不影响主界面。
+  if (!trayReady) {
+    unawaited(_retryTrayInBackground(trayService, windowService));
+  }
+}
+
+/// 托盘后台补注册：2s / 6s / 12s 三次，成功后打开关窗到托盘。
+Future<void> _retryTrayInBackground(
+  TrayService tray,
+  WindowService windows,
+) async {
+  for (final delay in <Duration>[
+    const Duration(seconds: 2),
+    const Duration(seconds: 6),
+    const Duration(seconds: 12),
+  ]) {
+    await Future<void>.delayed(delay);
+    if (tray.isReady) return;
+    final ok = await tray.retryVisibility();
+    if (ok) {
+      await windows.enableCloseToTray();
+      Logger.warn('tray', '托盘后台恢复成功，已开启关窗到托盘');
+      return;
+    }
+  }
+  Logger.warn('tray', '托盘后台重试三次仍未成功，保持无托盘运行');
 }
 
 /// 每套皮肤生成一份 ThemeData：亮度、语义色、渐变背景都由皮肤决定。

@@ -920,12 +920,23 @@ class Win32Ffi {
   /// WM_SETICON 设 ICON_SMALL / ICON_BIG。要求 app_icon.ico 是标准 DIB
   /// 格式（PNG 压缩条目 LoadImage/LoadIcon 读不出来）。
   static bool applyWindowIcon() {
-    final hwnd = appWindowHandle();
-    if (hwnd == 0) return false;
+    var hwnd = appWindowHandle();
+    if (hwnd == 0) {
+      // 类名查找失败时退回前台窗口，但必须确认属于本进程，
+      // 否则会误把图标设到别的程序窗口上。
+      final foreground = _getForegroundWindow();
+      if (foreground != 0 && windowProcessId(foreground) == pid) {
+        hwnd = foreground;
+      }
+    }
+    if (hwnd == 0) {
+      Logger.warn('icon', '未找到主窗口，跳过 WM_SETICON');
+      return false;
+    }
     final module = _getModuleHandleW(nullptr);
     if (module == 0) return false;
     final resource = Pointer<Utf16>.fromAddress(_idiAppIcon);
-    var applied = false;
+    var applied = 0;
     for (final entry in <(int, int)>[
       (_iconSmall, 16),
       (_iconBig, 32),
@@ -938,11 +949,15 @@ class Win32Ffi {
         entry.$2,
         0, // LR_DEFAULTCOLOR
       );
-      if (icon == 0) continue;
+      if (icon == 0) {
+        Logger.warn('icon', 'LoadImageW 取 ${entry.$2}px 图标失败');
+        continue;
+      }
       _sendMessageW(hwnd, _wmSetIcon, entry.$1, icon);
-      applied = true;
+      applied++;
     }
-    return applied;
+    Logger.warn('icon', 'WM_SETICON hwnd=$hwnd 成功 $applied/2');
+    return applied > 0;
   }
 
   /// 枚举当前所有可见的顶层窗口。

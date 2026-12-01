@@ -90,11 +90,9 @@ class TrayService {
 
       _buildMenu();
       trayIcon.setContextMenuTrigger(ContextMenuTrigger.rightClicked);
-      if (_visible && !trayIcon.setVisible(true)) {
-        throw StateError('托盘图标无法显示');
-      }
 
-      // 左键仍走今日速览，双击直接显示主窗口。
+      // 左键仍走今日速览，双击直接显示主窗口。先注册再判可见性，
+      // 这样后台重试成功时回调也已经就位。
       trayIcon.addListener((event) {
         if (event is TrayIconClickedEvent) {
           unawaited(onTodaySummary());
@@ -104,6 +102,20 @@ class TrayService {
         }
       });
 
+      // Explorer 在开机/刚登录时可能还没建好通知区域，NIM_ADD 会短暂失败。
+      // 多试几次并重新设图标强制原生层重走 Register()，而不是一次失败就放弃。
+      if (_visible) {
+        final shown = await _ensureVisible(trayIcon);
+        if (!shown) {
+          Logger.warn(
+            'tray',
+            '托盘图标首次未显示，保留句柄由后台重试（不弹框、不退出）',
+          );
+          // 关键：这里不能置 _ready，否则关窗会隐藏到「没有图标」的托盘。
+          return false;
+        }
+      }
+
       _ready = true;
       return true;
     } catch (error, stackTrace) {
@@ -112,9 +124,54 @@ class TrayService {
       // 原始异常落盘，便于首启定位；降级为无托盘，不弹框、不退出。
       Logger.error('tray', '托盘初始化失败（原始异常）', error, stackTrace);
       Logger.warn('tray', '托盘初始化失败，降级为无托盘运行');
-      _cleanup();
+      // 保留 TrayIcon 对象：稍后由 [retryVisibility] 重试，dispose 过早会让
+      // 原生句柄失效，之后就再也注册不上了。
       return false;
     }
+  }
+
+  /// 带退避地显示托盘图标。每次失败后重新设一次图标，逼原生层重新
+  /// `Register()`（NIM_ADD），覆盖「Explorer 尚未就绪」这类启动竞态。
+  Future<bool> _ensureVisible(TrayIcon trayIcon) async {
+    const delays = <Duration>[
+      Duration.zero,
+      Duration(milliseconds: 300),
+      Duration(milliseconds: 900),
+    ];
+    for (final delay in delays) {
+      if (delay > Duration.zero) await Future<void>.delayed(delay);
+      if (trayIcon.setVisible(true)) return true;
+      await _reapplyIcon(trayIcon);
+    }
+    return false;
+  }
+
+  Future<void> _reapplyIcon(TrayIcon trayIcon) async {
+    final path = _loadedPath;
+    if (path.isEmpty) return;
+    try {
+      final image = Image.fromFile(path);
+      if (image != null) trayIcon.icon = image;
+    } catch (_) {
+      // 重试阶段不抛异常，交给下一轮退避。
+    }
+  }
+
+  /// 启动后由 main 定时调用：若托盘首启没注册成功，再试几次把它补上。
+  /// 成功返回 true，调用方需要同步打开「关窗到托盘」。
+  Future<bool> retryVisibility() async {
+    if (_ready) return true;
+    if (!_visible) return false;
+    final trayIcon = _trayIcon;
+    if (trayIcon == null) return false;
+    final ok = await _ensureVisible(trayIcon);
+    if (!ok) return false;
+    _visible = true;
+    _ready = true;
+    _buildMenu();
+    trayIcon.setContextMenuTrigger(ContextMenuTrigger.rightClicked);
+    Logger.info('tray', '托盘后台重试成功，已恢复显示');
+    return true;
   }
 
   /// 按当前 [_strings] 重建右键菜单。初始化与语言切换都走这里。

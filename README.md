@@ -36,7 +36,7 @@ flutter build windows --release
 & "$env:LOCALAPPDATA\InnoSetup6\ISCC.exe" /Q tools\setup.iss
 ```
 
-产物为 wenji_v2.4.0_setup.exe，位于 dist 目录。
+产物为 wenji_v2.4.1_setup.exe，位于 dist 目录。
 
 数据目录：%APPDATA%\DrCheng114\ai_timekeeper，内含 config.json、records、logs、avatars、crash_reports、exports。便携模式下改为 exe 同级 data。
 

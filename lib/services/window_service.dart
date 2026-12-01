@@ -72,6 +72,14 @@ class WindowService with WindowListener {
     }
   }
 
+  /// 托盘后台重试成功后补开「关窗到托盘」；首启托盘未就绪时不能提前开。
+  Future<void> enableCloseToTray() async {
+    if (_preventClose || !_initialized) return;
+    _preventClose = true;
+    windowManager.addListener(this);
+    await windowManager.setPreventClose(true);
+  }
+
   /// 切换横/竖版时同步窗口尺寸与最小尺寸，并重新居中。
   /// 用户手动拉过的窗口会回到该布局的默认尺寸，这是预期行为。
   Future<void> applyLayout(AppLayout layout) async {

@@ -410,13 +410,16 @@ class CrashReporter {
   }
 
   /// 托盘初始化结果作为第四项自检记录。
+  ///
+  /// 托盘不可用属于**降级**，不是崩溃：只记一条警告，绝不调用 [handle]。
+  /// 之前这里会抛 StateError 走崩溃上报，导致每次首启都弹「出现问题了」，
+  /// 而托盘服务本身的设计就是「不致命、降级为无托盘、不弹框」。
   Future<void> recordTrayHealth(bool ready) async {
     _trayReady = ready;
     if (ready) return;
-    await handle(
-      StateError('托盘初始化失败'),
-      StackTrace.current,
-      titleOverride: healthTitle,
+    Logger.warn(
+      'health',
+      '托盘初始化失败，已降级为无托盘运行（非致命，不弹报告）',
     );
   }
 

@@ -1553,6 +1553,7 @@ class _HomePageState extends State<HomePage> {
                   _HeatmapCard(
                     inputByDate: _annualInput,
                     goalMinutes: config.dailyGoalMinutes,
+                    layout: config.layout,
                   ),
                   toLeft: false,
                 );
@@ -2397,12 +2398,24 @@ class _RangeSwitcher extends StatelessWidget {
   }
 }
 
-/// 年度热力图：53 周 × 7 天，颜色五档单调递增，空档用 line 描边。
+/// 年度热力图：7 行（星期几）× N 列（周），**宽短**排布。
+///
+/// 旧版是 53 行 × 7 列的细长竖条；现在横过来，列数随布局变化：
+/// 横版 53 列（每周一格，更宽），竖版 27 列（两周一格，稍窄但仍宽短）。
+/// 列宽由 LayoutBuilder 按卡片实际可用宽度算，两种布局都不会再细长。
 class _HeatmapCard extends StatelessWidget {
-  const _HeatmapCard({required this.inputByDate, required this.goalMinutes});
+  const _HeatmapCard({
+    required this.inputByDate,
+    required this.goalMinutes,
+    required this.layout,
+  });
 
   final Map<String, int> inputByDate;
   final int goalMinutes;
+  final AppLayout layout;
+
+  static const int _totalWeeks = 53;
+  static const int _daysPerWeek = 7;
 
   Color _shade(int millis, AppPalette p) {
     if (millis <= 0) return Colors.transparent;
@@ -2420,57 +2433,94 @@ class _HeatmapCard extends StatelessWidget {
     final now = DateTime.now();
     final start = DateTime(now.year, 1, 1);
     final offset = (start.weekday - 1) % 7;
-    final rows = <Widget>[];
-    for (var week = 0; week < 53; week++) {
-      final row = <Widget>[];
-      for (var day = 0; day < 7; day++) {
-        final date = start.add(Duration(days: week * 7 + day - offset));
-        if (date.year != now.year || date.isAfter(now)) {
-          row.add(const SizedBox(width: 9, height: 11));
-          continue;
+    final isLandscape = layout.isLandscape;
+
+    // 横版尽量铺满一年 53 周；竖版窗口窄，把相邻两周并成一格，
+    // 格子更大、整体短一些，但宽高比仍然远大于 1。
+    final columns = isLandscape ? _totalWeeks : 27;
+    final weeksPerColumn = (_totalWeeks / columns).ceil();
+    final double gap = isLandscape ? 1.0 : 2.0;
+
+    // grid[day][col] -> (悬停文案, 该格代表时长)。
+    // 合并周时取这两周里同一星期几的峰值，颜色档位仍是「单日时长」。
+    final grid = List<List<(String, int)>>.generate(_daysPerWeek, (day) {
+      return List<(String, int)>.generate(columns, (col) {
+        var millis = 0;
+        String? first;
+        String? last;
+        for (var k = 0; k < weeksPerColumn; k++) {
+          final week = col * weeksPerColumn + k;
+          if (week >= _totalWeeks) break;
+          final date = start.add(Duration(days: week * 7 + day - offset));
+          if (date.year != now.year || date.isAfter(now)) continue;
+          final key = formatDateKey(date);
+          final value = inputByDate[key] ?? 0;
+          if (value > millis) millis = value;
+          first ??= key;
+          last = key;
         }
-        final key = formatDateKey(date);
-        final millis = inputByDate[key] ?? 0;
-        final hitGoal = millis >= goalMinutes * 60000;
-        row.add(
-          Tooltip(
-            message: '$key · ${formatMinuteSecond(millis)}',
-            child: Container(
-              width: 9,
-              height: 9,
-              margin: const EdgeInsets.all(1),
-              decoration: BoxDecoration(
-                color: _shade(millis, p),
-                border: millis == 0 ? Border.all(color: p.line) : null,
-                borderRadius: BorderRadius.circular(2),
-              ),
-              child: hitGoal
-                  ? Align(
-                      alignment: Alignment.topRight,
-                      child: Container(
-                        width: 3,
-                        height: 3,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF7A8499),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-          ),
-        );
-      }
-      rows.add(Row(children: row));
-    }
+        if (first == null) return ('', 0);
+        final label = last == first ? first : '$first ~ $last';
+        return (label, millis);
+      });
+    });
+
     return _SectionCard(
       title: s.heatmapTitle,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: rows,
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 一列占「格宽 + 间距」，正好铺满可用宽度，不留横向滚动。
+          final double cell =
+              (constraints.maxWidth / columns - gap).clamp(
+                4.0,
+                isLandscape ? 12.0 : 18.0,
+              );
+          final rows = <Widget>[];
+          for (var day = 0; day < _daysPerWeek; day++) {
+            final cells = <Widget>[];
+            for (var col = 0; col < columns; col++) {
+              final (label, millis) = grid[day][col];
+              final empty = label.isEmpty;
+              final hitGoal = millis >= goalMinutes * 60000;
+              final box = Container(
+                width: cell,
+                height: cell,
+                margin: EdgeInsets.all(gap / 2),
+                decoration: BoxDecoration(
+                  color: _shade(millis, p),
+                  border: millis == 0 ? Border.all(color: p.line) : null,
+                  borderRadius: BorderRadius.circular(cell / 5),
+                ),
+                child: hitGoal
+                    ? Align(
+                        alignment: Alignment.topRight,
+                        child: Container(
+                          width: cell / 3,
+                          height: cell / 3,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF7A8499),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      )
+                    : null,
+              );
+              cells.add(
+                empty
+                    ? box
+                    : Tooltip(
+                        message: '$label · ${formatMinuteSecond(millis)}',
+                        child: box,
+                      ),
+              );
+            }
+            rows.add(Row(mainAxisSize: MainAxisSize.min, children: cells));
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: rows,
+          );
+        },
       ),
     );
   }
