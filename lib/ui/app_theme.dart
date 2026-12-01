@@ -63,6 +63,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   bool get isDark => skin.isDark;
 
+  /// 以 [accent] 作背景时应使用的前景色，按亮度自动取反。
+  /// 纯黑皮肤的 accent 是纯白，若前景也写死白色会变成「白底白字」完全看不见。
+  Color get onAccent => accent.computeLuminance() > 0.5
+      ? const Color(0xFF17171C)
+      : Colors.white;
+
   /// 按皮肤生成整套配色。新增皮肤只要在这里加一个分支。
   static AppPalette forSkin(AppSkin skin) => switch (skin) {
     AppSkin.aurora => const AppPalette(
@@ -658,7 +664,7 @@ class LayoutChoiceChip extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(2),
                 border: Border.all(
-                  color: selected ? Colors.white : p.muted,
+                  color: selected ? p.onAccent : p.muted,
                   width: 1,
                 ),
               ),
@@ -668,7 +674,7 @@ class LayoutChoiceChip extends StatelessWidget {
                         Expanded(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: selected ? Colors.white : p.accent,
+                              color: selected ? p.onAccent : p.accent,
                               borderRadius: BorderRadius.circular(1),
                             ),
                           ),
@@ -677,7 +683,7 @@ class LayoutChoiceChip extends StatelessWidget {
                         Expanded(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: (selected ? Colors.white : p.accent)
+                              color: (selected ? p.onAccent : p.accent)
                                   .withValues(alpha: 0.55),
                               borderRadius: BorderRadius.circular(1),
                             ),
@@ -693,7 +699,7 @@ class LayoutChoiceChip extends StatelessWidget {
                               padding: EdgeInsets.only(bottom: i == 2 ? 0 : 1.0),
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: (selected ? Colors.white : p.accent)
+                                  color: (selected ? p.onAccent : p.accent)
                                       .withValues(alpha: 1 - i * 0.25),
                                   borderRadius: BorderRadius.circular(1),
                                 ),
@@ -709,7 +715,7 @@ class LayoutChoiceChip extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: selected ? Colors.white : p.muted,
+                color: selected ? p.onAccent : p.muted,
               ),
             ),
           ],
