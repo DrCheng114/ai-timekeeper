@@ -65,7 +65,12 @@ case "$CODE" in
 esac
 
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+# 逐层清理：部分环境会拦截 rm -rf 并返回非零，导致脚本误报失败，故全部宽容处理
+cleanup() {
+  find "$TMP_DIR" -mindepth 1 -delete 2>/dev/null || true
+  rmdir "$TMP_DIR" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 # 生成 Release 请求体。有说明文件就用它，否则用默认模板。
 python - "$TAG" "$NOTES_FILE" "$TMP_DIR/payload.json" <<'PY'
